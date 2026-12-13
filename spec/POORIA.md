@@ -283,6 +283,12 @@ The checker accepts value of type `B` where `A` is required when:
 Everything else is a compile error. There are no implicit conversions other
 than `Int → Num`.
 
+Widening is materialized at runtime: the compiler emits an explicit
+conversion wherever an `Int`-typed expression flows into a `Num`-typed
+position (annotation, assignment, argument, return, record field), so
+`Num`-typed slots hold `Num` values. Arithmetic and comparison operators
+additionally coerce a mixed `Int`/`Num` pair that arrives through `Any`.
+
 ### 5.4 Inference
 
 * `let x be e.` infers `e`'s type; an explicit `as T` annotation must be

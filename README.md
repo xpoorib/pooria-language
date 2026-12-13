@@ -1,1 +1,126 @@
-# pooria-language
+# POORIA
+
+**POORIA** is a general-purpose, statically-typed programming language with its
+own compiler and execution engine — implemented from scratch in C11, with no
+foreign compiler frameworks, parser generators, or embedded runtimes.
+
+```pooria
+# FizzBuzz, in POORIA
+for i from 1 to 100 do
+  if i % 15 == 0 then
+    print("FizzBuzz").
+  else
+    if i % 3 == 0 then
+      print("Fizz").
+    else
+      if i % 5 == 0 then
+        print("Buzz").
+      else
+        print(to_text(i)).
+      end
+    end
+  end
+end
+```
+
+Statements end with `.`, blocks open with an intro word (`then` / `do`) and
+close with `end`, there is no `=` operator (`let x be 1.` / `set x to 2.`), and
+the prelude exposes exactly seven names: `print input len type_of to_text
+to_int to_num`.
+
+## Quick start
+
+```sh
+make                    # builds ./por with gcc
+./por run examples/fizzbuzz.por
+./por repl              # interactive REPL (declarations persist)
+```
+
+```sh
+por run   <file.por>    # compile and execute
+por run   <file.pbc>    # execute verified bytecode
+por build <file.por>    # compile to a .pbc file (verifies on load)
+por check <file.por>    # parse + analyze + verify, don't run
+por dis   <file>        # disassemble .por or .pbc
+por repl                 # REPL
+por version
+```
+
+## What's in the box
+
+| Component | Status |
+|---|---|
+| Spec (`spec/POORIA.md`) | ✅ normative v0.1 with full grammar |
+| Source reader, lexer, tokens | ✅ |
+| Recursive-descent parser → AST | ✅ |
+| Symbol table, scope resolver, type checker | ✅ static types, records, closures |
+| IR + custom bytecode ISA | ✅ ~60 opcodes, stack machine |
+| Bytecode verifier | ✅ structure, control-flow, stack dataflow |
+| `.pbc` file format | ✅ CRC32-protected, verified on load |
+| Custom VM | ✅ frames, cells/upvalues, try/unwind, overflow guards |
+| Runtime values + GC | ✅ tagged values, mark-sweep collector |
+| Standard library | ✅ Core/Math/Strings/Collections/IO/Files/Time (`lib/*.por`, embedded) |
+| CLI (`por`) + REPL | ✅ |
+| Automated tests | ✅ 165 unit checks + 24 integration tests |
+| Networking, package manager, debugger, LSP, VS Code extension | ❌ not yet (see ROADMAP.md) |
+| Self-hosting | ❌ not yet (staged plan in ROADMAP.md — never claimed before demonstrated) |
+
+## Examples
+
+- `examples/fizzbuzz.por` — control flow
+- `examples/wordcount.por` — strings, maps, sorting
+- `examples/stats.por` — functions, lists, `Int → Num` widening
+
+```sh
+./por run examples/wordcount.por
+```
+
+## Testing
+
+```sh
+make test               # unit (tests/unit.c) + integration (tests/integration.sh)
+```
+
+The integration suite drives the real `por` binary over golden programs:
+language features, standard library, error traces, `.pbc` round-trips
+(including corruption rejection), multi-module imports with cycle detection,
+REPL sessions, exit codes, and a GC stress test.
+
+## Project layout
+
+```
+spec/POORIA.md    normative language specification (grammar in §3, §8)
+src/              compiler + runtime (C11, no dependencies beyond libc/libm)
+  source lexer parser sema        front end
+  ir lower codegen bc verify      middle end (bytecode)
+  format                           .pbc writer/reader
+  value gc vm natives             execution engine
+  compile cli repl disasm         driver, CLI, REPL
+lib/*.por         standard library, embedded at build time via tools/embed.py
+tests/            unit + integration suites
+examples/         runnable example programs
+docs/             architecture notes, roadmap
+```
+
+## Documentation
+
+- **[spec/POORIA.md](spec/POORIA.md)** — the language: grammar, types,
+  semantics, stdlib surface, bytecode overview.
+- **[docs/architecture.md](docs/architecture.md)** — how the compiler and VM
+  are put together.
+- **[ROADMAP.md](ROADMAP.md)** — staged plan toward self-hosting and the tool
+  ecosystem (only shipped things are claimed).
+
+## Design highlights
+
+- **Static types with a dynamic escape hatch**: `Any` for FFI-ish code; every
+  value is still tagged at runtime.
+- **Exactly one implicit conversion**: `Int → Num`, applied by the compiler at
+  every widening site (an explicit `tonum` opcode) so runtime tags match
+  static types.
+- **Verified bytecode**: every `.pbc` is decoded within bounds and
+  stack-verified before it can execute; loads re-verify after CRC checks.
+- **REPL-safe image growth**: protos/records/modules are referenced by index,
+  so live objects survive image reallocation between snippets.
+- **Honest self-hosting roadmap**: Stage 1 is this C compiler; self-hosting is
+  only claimed once POORIA compiles its own source (see ROADMAP.md).
