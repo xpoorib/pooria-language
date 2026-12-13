@@ -3,3 +3,6 @@ tests/unit
 src/stdlib_gen.c
 *.o
 *.pbc
+vscode/node_modules/
+vscode/out/
+vscode/*.vsix
