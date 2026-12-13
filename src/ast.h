@@ -11,7 +11,8 @@ typedef enum {
   TY_INT, TY_NUM, TY_BOOL, TY_TEXT, TY_VOID, TY_NIL,
   TY_ANY, TY_FUNC, TY_ERROR,
   TY_LIST, TY_MAP, TY_RECORD, TY_MODULE,
-  TY_NAMED   /* unresolved name (pre-sema) */
+  TY_NAMED,  /* unresolved name (pre-sema) */
+  TY_POISON  /* error marker: suppresses cascading diagnostics */
 } TypeKind;
 
 typedef struct RecordDef RecordDef;
@@ -111,6 +112,7 @@ struct Node {
   int is_cell;          /* local binding is boxed in a cell */
   int captured;         /* (on N_LET/N_PARAM) this binding is captured */
   RecordDef *rec;       /* resolved record type (N_TYPEDECL, N_RECLIT) */
+  struct FuncInfo *fi;  /* (N_FUNCDECL/N_FUNCEXPR/NATIVEDECL) slot/capture info */
   ModuleInfo *mod;      /* N_USE: imported module; N_IDENT RES_MODULE */
   FuncSig *sig;         /* resolved function signature (callee ident/member) */
   int *ord;             /* N_RECLIT: ord[i] = declaration index of literal field i */
@@ -130,7 +132,8 @@ Type *type_void(Arena *a);
 Type *type_nil(Arena *a);
 Type *type_any(Arena *a);
 Type *type_func(Arena *a);
-Type *type_error(Arena *a);
+Type *type_error(Arena *a);   /* the Error value type */
+Type *type_poison(Arena *a);  /* type-check failure marker */
 Type *type_list(Arena *a, Type *elem);
 Type *type_map(Arena *a, Type *k, Type *v);
 Type *type_record(Arena *a, RecordDef *rec);

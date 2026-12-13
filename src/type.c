@@ -3,6 +3,7 @@
 /* Primitive singletons are stored in static slots (zeroed per arena is not
  * needed for immutability; but arenas are freed wholesale, so we keep the
  * primitives in static storage and never free them). */
+static Type T_POISON = {.kind = TY_POISON};
 static Type T_INT = {.kind = TY_INT}, T_NUM = {.kind = TY_NUM}, T_BOOL = {.kind = TY_BOOL},
             T_TEXT = {.kind = TY_TEXT}, T_VOID = {.kind = TY_VOID}, T_NIL = {.kind = TY_NIL},
             T_ANY = {.kind = TY_ANY}, T_FUNC = {.kind = TY_FUNC}, T_ERROR = {.kind = TY_ERROR};
@@ -16,6 +17,7 @@ Type *type_nil(Arena *a)    { (void)a; return &T_NIL; }
 Type *type_any(Arena *a)    { (void)a; return &T_ANY; }
 Type *type_func(Arena *a)   { (void)a; return &T_FUNC; }
 Type *type_error(Arena *a)  { (void)a; return &T_ERROR; }
+Type *type_poison(Arena *a) { (void)a; return &T_POISON; }
 
 Type *type_list(Arena *a, Type *elem) {
   Type *t = arena_alloc(a, sizeof(Type));
@@ -54,6 +56,7 @@ Type *type_named(Arena *a, const char *name) {
 int type_eq(Type *x, Type *y) {
   if (x == y) return 1;
   if (!x || !y) return 0;
+  if (x->kind == TY_POISON || y->kind == TY_POISON) return 1;
   if (x->kind != y->kind) return 0;
   switch (x->kind) {
     case TY_LIST: return type_eq(x->arg0, y->arg0);
@@ -67,6 +70,7 @@ int type_eq(Type *x, Type *y) {
 
 int type_compatible(Type *want, Type *got) {
   if (!want || !got) return 1;               /* be permissive on missing info */
+  if (want->kind == TY_POISON || got->kind == TY_POISON) return 1;
   if (want == got || type_eq(want, got)) return 1;
   if (want->kind == TY_ANY) return 1;
   if (got->kind == TY_ANY || got->kind == TY_NIL) return 1; /* nil flows only into Any */
@@ -110,6 +114,7 @@ char *type_to_string(Arena *a, Type *t) {
     case TY_RECORD: return t->name ? t->name : "record";
     case TY_MODULE: return t->name ? t->name : "module";
     case TY_NAMED: return t->name;
+    case TY_POISON: return "<error>";
   }
   return "?";
 }

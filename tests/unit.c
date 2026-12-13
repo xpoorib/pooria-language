@@ -218,6 +218,128 @@ static void test_parse_control(void) {
   arena_free(&a);
 }
 
+
+/* ---- sema tests -------------------------------------------------------- */
+#include "sema.h"
+
+typedef struct { const char *src; int want_ok; const char *want_err_sub; } SemaCase;
+
+static int sema_run(const char *src, DiagList *errs, Node **out_prog, Arena *a) {
+  Source *s = source_from_string("<t>", src);
+  Parser p;
+  parser_init(&p, s, a, errs);
+  Node *prog = parse_program(&p);
+  source_free(s);
+  if (!prog) return 0;
+  if (out_prog) *out_prog = prog;
+  static int rec_idx;
+  SemaEnv env;
+  memset(&env, 0, sizeof env);
+  env.a = a;
+  env.errs = errs;
+  env.next_record_idx = &rec_idx;
+  static ModuleInfo mod;
+  memset(&mod, 0, sizeof mod);
+  mod.name = "main";
+  return sema_analyze(&env, prog, &mod, ".", POR_N_PRELUDE);
+}
+
+static void test_sema_ok(void) {
+  const char *cases[] = {
+    "let x be 1.\nset x to x + 2.\n",
+    "let s be \"hi\".\nlet t be s + \" there\".\n",
+    "function f(a as Int, b as Int) as Int\n return a * b.\nend\nlet r be f(2, 3).\n",
+    "type P { x as Int }\nlet p be P { x: 1 }.\nset p.x to 9.\n",
+    "let xs be [1, 2, 3].\nlet a be xs[0].\nset xs[1] to 5.\n",
+    "let m be { \"a\": 1 }.\nlet v be m[\"a\"].\n",
+    "if 1 < 2 then let a be 1. end\nwhile false do break. end\n",
+    "for i from 1 to 3 do let s be i. end\n",
+    "for x in [1,2] do let y be x. end\n",
+    "attempt\n raise \"boom\".\nrescue e as Error\n let m be e.message.\nend\n",
+    "let f be function(n as Int) as Int\n return n + 1.\nend.\nlet g be f(1).\n",
+    "function fact(n as Int) as Int\n if n <= 1 then return 1.\n end\n return n * fact(n - 1).\nend\n",
+    "let x as Num be 3.\n",             /* Int -> Num widening */
+    "let e be 1 / 0.\n",                /* arithmetic type-wise fine */
+    "fix PI be 3.\n",
+    "let b be not (1 < 2) and true or false.\n",
+    "native sq(x as Num) as Num.\nlet y be sq(2.0).\n",
+  };
+  for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
+    Arena a; arena_init(&a);
+    DiagList errs; diags_init(&errs);
+    int ok = sema_run(cases[i], &errs, NULL, &a);
+    CHECK(ok, "sema case %d should pass: %s", i, errs.len ? errs.items[0].msg : "");
+    diags_free(&errs);
+    arena_free(&a);
+  }
+}
+
+static void test_sema_errors(void) {
+  SemaCase cases[] = {
+    {"let x be 1.\nset y to 2.\n", 0, "undeclared"},
+    {"let x be 1.\nx = 2.\n", 0, NULL},              /* parser error on '=' */
+    {"let x be 1 + true.\n", 0, "requires two Int"},
+    {"let x be 1.\nset x to \"s\".\n", 0, "cannot assign"},
+    {"function f() as Int\nend\n", 0, "without returning"},
+    {"function f() as Int\n return \"s\".\nend\n", 0, "cannot assign"},
+    {"if 1 then let x be 1. end\n", 0, "must be Bool"},
+    {"let x be undefined_name.\n", 0, "undefined"},
+    {"type P { x as Int }\nlet p be P { y: 1 }.\n", 0, "no field 'y'"},
+    {"type P { x as Int }\nlet p be P { x: \"s\" }.\n", 0, "expected Int"},
+    {"fix k be 1.\nset k to 2.\n", 0, "fix"},
+    {"break.\n", 0, "outside of a loop"},
+    {"return 1.\n", 0, "outside of a function"},
+    {"let x be 1.\nlet x be 2.\n", 0, "already declared"},
+    {"let a be 1.\nlet b be a(1).\n", 0, "not callable"},
+    {"let n be 1 + 1.5.\n", 0, "requires two Int"},
+    {"let t be \"a\" < \"b\". let u be \"a\" < 1.\n", 0, "cannot order"},
+    {"let xs be [1].\nlet v be xs[\"a\"].\n", 0, "index must be Int"},
+    {"let x be 5.\n", 1, NULL},  /* sanity: valid */
+    {"let l be [].\nlet x be l[0].\n", 1, NULL},
+    {"while 1 do end\n", 0, "must be Bool"},
+    {"let x be nil.\n", 0, "cannot infer"},
+    {"let x as Any be nil.\n", 1, NULL},
+    {"attempt\n let x be 1.\nrescue\n let y be 2.\nend\n", 1, NULL},
+    {"let x be 1.\nset x to 2.\nset x to 3.\n", 1, NULL},
+  };
+  for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
+    Arena a; arena_init(&a);
+    DiagList errs; diags_init(&errs);
+    int ok = sema_run(cases[i].src, &errs, NULL, &a);
+    CHECK(ok == cases[i].want_ok, "sema error-case %d: ok=%d want=%d (%s)",
+          i, ok, cases[i].want_ok, errs.len ? errs.items[0].msg : "no error");
+    if (!ok && cases[i].want_err_sub) {
+      int found = 0;
+      for (int j = 0; j < errs.len; j++)
+        if (strstr(errs.items[j].msg, cases[i].want_err_sub)) found = 1;
+      CHECK(found, "sema error-case %d: want substring '%s' in: %s",
+            i, cases[i].want_err_sub, errs.len ? errs.items[0].msg : "(none)");
+    }
+    diags_free(&errs);
+    arena_free(&a);
+  }
+}
+
+static void test_sema_closures(void) {
+  const char *src =
+    "function outer() as Int\n"
+    "  let counter be 0.\n"
+    "  function bump() as Void\n"
+    "    set counter to counter + 1.\n"
+    "  end\n"
+    "  bump().\n"
+    "  bump().\n"
+    "  return counter.\n"
+    "end\n"
+    "let n be outer().\n";
+  Arena a; arena_init(&a);
+  DiagList errs; diags_init(&errs);
+  int ok = sema_run(src, &errs, NULL, &a);
+  CHECK(ok, "closure sema failed: %s", errs.len ? errs.items[0].msg : "");
+  diags_free(&errs);
+  arena_free(&a);
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -227,6 +349,9 @@ int main(void) {
   test_parse_expressions();
   test_parse_errors();
   test_parse_control();
+  test_sema_ok();
+  test_sema_errors();
+  test_sema_closures();
   printf("unit: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

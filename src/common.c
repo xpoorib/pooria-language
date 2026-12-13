@@ -149,6 +149,12 @@ char *arena_strndup(Arena *a, const char *s, size_t n) {
 }
 char *arena_strdup(Arena *a, const char *s) { return arena_strndup(a, s, strlen(s)); }
 
+void *arena_grow(Arena *a, void *arr, int n, size_t elem) {
+  void *q = arena_alloc(a, elem * (size_t)(n + 1));
+  if (arr && n > 0) memcpy(q, arr, elem * (size_t)n);
+  return q;
+}
+
 /* CRC-32 (IEEE 802.3), bit-reflected, poly 0xEDB88320. */
 uint32_t por_crc32(const uint8_t *data, size_t n) {
   static uint32_t table[256];

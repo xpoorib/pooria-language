@@ -75,5 +75,6 @@ void arena_free(Arena *a);            /* frees everything allocated from it */
 void *arena_alloc(Arena *a, size_t n); /* zeroed */
 char *arena_strndup(Arena *a, const char *s, size_t n);
 char *arena_strdup(Arena *a, const char *s);
+void *arena_grow(Arena *a, void *arr, int n, size_t elem); /* arr of n elems -> n+1 */
 
 #endif
