@@ -468,8 +468,26 @@ static Node *parse_stmt(Parser *p) {
       if (!n->b) return NULL;
       if (accept(p, TK_ELSE)) {
         if (check(p, TK_IF)) {
-          n->c = parse_stmt(p); /* else if */
-          if (!n->c) return NULL;
+          /* `else if` chain: nested N_IF nodes that share ONE trailing
+           * `end` (as in the spec's FizzBuzz example). */
+          Node *cur = n;
+          while (check(p, TK_IF)) {
+            Node *inner = nn(p, N_IF);
+            advance(p); /* if */
+            inner->a = parse_expr(p);
+            if (!inner->a) return NULL;
+            if (!expect(p, TK_THEN, "'then' after if condition")) return NULL;
+            inner->b = parse_block_until(p, thenterms, 3);
+            if (!inner->b) return NULL;
+            cur->c = inner;
+            cur = inner;
+            if (accept(p, TK_ELSE)) {
+              if (check(p, TK_IF)) continue; /* another link in the chain */
+              cur->c = parse_block_until(p, thenterms, 3);
+              if (!cur->c) return NULL;
+            }
+            break;
+          }
         } else {
           n->c = parse_block_until(p, thenterms, 3);
           if (!n->c) return NULL;
