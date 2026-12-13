@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# POORIA integration tests: golden runs through the real `por` binary.
+set -u
+cd "$(dirname "$0")/.."
+
+POR=./por
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+pass=0
+fail=0
+
+# check NAME EXPECTED_STATUS EXPECTED_OUTPUT COMMAND...
+check() {
+  local name="$1" want_status="$2" want_out="$3"
+  shift 3
+  local out status
+  out=$("$@" 2>"$TMP/err")
+  status=$?
+  if [ "$status" != "$want_status" ]; then
+    echo "FAIL $name: status $status, want $want_status"
+    echo "  stderr: $(head -3 "$TMP/err")"
+    fail=$((fail+1)); return
+  fi
+  if [ "$want_out" != "(ignore)" ] && [ "$out" != "$want_out" ]; then
+    echo "FAIL $name: output mismatch"
+    echo "  want: $(printf '%q' "$want_out")"
+    echo "  got:  $(printf '%q' "$out")"
+    fail=$((fail+1)); return
+  fi
+  pass=$((pass+1))
+}
+
+# --- hello ---------------------------------------------------------------
+cat > "$TMP/hello.por" <<'EOF'
+print("Hello, POORIA!").
+EOF
+check "hello" 0 "Hello, POORIA!" $POR run "$TMP/hello.por"
+
+# --- arithmetic, control flow -------------------------------------------
+cat > "$TMP/basics.por" <<'EOF'
+let x be 10.
+let y as Int be 3.
+print(x + y).
+print(x * y).
+print(x / y).
+print(x % y).
+if x > y then print("gt"). else print("le"). end
+let i as Int be 0.
+while i < 3 do
+  set i to i + 1.
+end
+print(i).
+let acc be 0.
+for k from 1 to 4 do
+  set acc to acc + k.
+end
+print(acc).
+EOF
+check "basics" 0 "$(printf '13\n30\n3\n1\ngt\n3\n10')" $POR run "$TMP/basics.por"
+
+# --- functions, closures, recursion -------------------------------------
+cat > "$TMP/funcs.por" <<'EOF'
+function add(a as Int, b as Int) as Int
+  return a + b.
+end
+print(add(2, 3)).
+function make_counter() as Func
+  let n be 0.
+  return function() as Int
+    set n to n + 1.
+    return n.
+  end.
+end
+let c be make_counter().
+print(c()).
+print(c()).
+function fib(n as Int) as Int
+  if n < 2 then return n. end
+  return fib(n - 1) + fib(n - 2).
+end
+print(fib(15)).
+EOF
+check "funcs" 0 "$(printf '5\n1\n2\n610')" $POR run "$TMP/funcs.por"
+
+# --- records, lists, maps ------------------------------------------------
+cat > "$TMP/data.por" <<'EOF'
+use Collections.
+type Point { x as Int, y as Int }
+let p be Point { x: 3, y: 4 }.
+print(p.x + p.y).
+let xs be [1, 2, 3].
+Collections.list_push(xs, 4).
+print(len(xs)).
+print(xs[3]).
+let m be { "a": 5 }.
+set m["b"] to 6.
+print(m["a"] + m["b"]).
+print(len(Collections.map_keys(m))).
+EOF
+check "data" 0 "$(printf '7\n4\n4\n11\n2')" $POR run "$TMP/data.por"
+
+# --- strings and standard library ---------------------------------------
+cat > "$TMP/std.por" <<'EOF'
+use Strings.
+use Math.
+use Time.
+print(Strings.upper("hi")).
+print(Strings.slice("abcdef", 1, 3)).
+print(Math.sqrt(9.0)).
+print(Math.floor(2.7)).
+print(to_text(1 + 2)).
+print(type_of(1.5)).
+print(len([1, 2, 3])).
+EOF
+check "stdlib" 0 "$(printf 'HI\nbc\n3.0\n2\n3\nNum\n3')" $POR run "$TMP/std.por"
+
+# --- errors: attempt/rescue and uncaught --------------------------------
+cat > "$TMP/err1.por" <<'EOF'
+attempt
+  let d be 1 / 0.
+rescue e as Error
+  print(e.message).
+end
+print("after").
+EOF
+check "rescue" 0 "$(printf 'division by zero\nafter')" $POR run "$TMP/err1.por"
+
+cat > "$TMP/err2.por" <<'EOF'
+print("before").
+raise "boom".
+EOF
+check "uncaught" 1 "(ignore)" $POR run "$TMP/err2.por"
+# trace must mention the raise
+if grep -q "boom" "$TMP/err" && grep -q "at " "$TMP/err"; then
+  pass=$((pass+1))
+else
+  echo "FAIL uncaught: stderr missing trace"; fail=$((fail+1))
+fi
+
+# --- compile errors ------------------------------------------------------
+cat > "$TMP/bad.por" <<'EOF'
+let x be "text" + 1.
+EOF
+check "type-error" 1 "(ignore)" $POR check "$TMP/bad.por"
+if grep -q "error" "$TMP/err"; then pass=$((pass+1)); else
+  echo "FAIL type-error: no diagnostic"; fail=$((fail+1)); fi
+
+cat > "$TMP/bad2.por" <<'EOF'
+print(undefined_name).
+EOF
+check "undef-name" 1 "(ignore)" $POR check "$TMP/bad2.por"
+if grep -q "undefined name" "$TMP/err"; then pass=$((pass+1)); else
+  echo "FAIL undef-name: wrong diagnostic"; fail=$((fail+1)); fi
+
+# --- .pbc build / verify / run / dis ------------------------------------
+cat > "$TMP/prog.por" <<'EOF'
+function square(n as Int) as Int
+  return n * n.
+end
+print(square(9)).
+EOF
+check "build" 0 "(ignore)" $POR build "$TMP/prog.por" -o "$TMP/prog.pbc"
+check "pbc-run" 0 "81" $POR run "$TMP/prog.pbc"
+$POR dis "$TMP/prog.pbc" > "$TMP/dis.txt" 2>"$TMP/err"
+if [ $? -eq 0 ] && grep -q "square" "$TMP/dis.txt"; then pass=$((pass+1))
+else echo "FAIL pbc-dis: no proto in listing"; fail=$((fail+1)); fi
+# corrupt the CRC and expect rejection
+python3 - "$TMP/prog.pbc" <<'PY'
+import sys
+p = sys.argv[1]
+b = bytearray(open(p, 'rb').read())
+b[14] ^= 0xFF  # crc32 field
+open(p, 'wb').write(b)
+PY
+check "pbc-corrupt" 1 "(ignore)" $POR run "$TMP/prog.pbc"
+
+# --- multi-module programs ----------------------------------------------
+mkdir -p "$TMP/mods"
+cat > "$TMP/mods/helpers.por" <<'EOF'
+function triple(n as Int) as Int
+  return n * 3.
+end
+fix VERSION be "1.0".
+EOF
+cat > "$TMP/mods/main.por" <<'EOF'
+use "helpers".
+print(helpers.triple(14)).
+print(helpers.VERSION).
+EOF
+check "modules" 0 "$(printf '42\n1.0')" $POR run "$TMP/mods/main.por"
+
+# --- cycle detection -----------------------------------------------------
+cat > "$TMP/mods/a.por" <<'EOF'
+use "b".
+EOF
+cat > "$TMP/mods/b.por" <<'EOF'
+use "a".
+EOF
+check "import-cycle" 1 "(ignore)" $POR check "$TMP/mods/a.por"
+if grep -qi "cyclic" "$TMP/err"; then pass=$((pass+1)); else
+  echo "FAIL import-cycle: no cyclic diagnostic"; fail=$((fail+1)); fi
+
+# --- REPL session (declarations persist) ---------------------------------
+printf 'let a be 20.\na + 22.\n:q\n' | $POR repl > "$TMP/repl.txt" 2>"$TMP/repl.err"
+if grep -q "42" "$TMP/repl.txt"; then pass=$((pass+1))
+else
+  echo "FAIL repl: expected 42, got: $(cat "$TMP/repl.txt")"; fail=$((fail+1))
+fi
+
+# --- REPL multi-line input ----------------------------------------------
+printf 'function double(n as Int) as Int\n  return n * 2.\nend\ndouble(21).\n:q\n' | $POR repl > "$TMP/repl2.txt" 2>"$TMP/repl2.err"
+if grep -q "42" "$TMP/repl2.txt"; then pass=$((pass+1))
+else
+  echo "FAIL repl-multiline: expected 42, got: $(cat "$TMP/repl2.txt")"; fail=$((fail+1))
+fi
+
+# --- exit codes ----------------------------------------------------------
+cat > "$TMP/exit9.por" <<'EOF'
+use IO.
+IO.exit(9).
+EOF
+check "exit-code" 9 "(ignore)" $POR run "$TMP/exit9.por"
+
+# --- Int -> Num widening (runtime conversion) ---------------------------
+cat > "$TMP/widen.por" <<'EOF'
+use Math.
+use Collections.
+let n as Num be 7.
+print(n * 2.0).
+print(Math.sqrt(4)).
+function mean(xs as List[Int]) as Num
+  let t as Num be Collections.sum(xs).
+  let c as Num be len(xs).
+  return t / c.
+end
+print(mean([1, 2, 3, 4])).
+EOF
+check "widening" 0 "$(printf '14.0\n2.0\n2.5')" $POR run "$TMP/widen.por"
+
+# --- GC stress: heavy allocation forces collections ----------------------
+cat > "$TMP/gc.por" <<'EOF'
+use Collections.
+function make_list(n as Int) as List[Any]
+  let out be [].
+  let i as Int be 0.
+  while i < n do
+    Collections.list_push(out, [i, i, i]).
+    set i to i + 1.
+  end
+  return out.
+end
+let total be 0.
+let round be 0.
+while round < 50 do
+  let xs be make_list(200).
+  set total to total + len(xs).
+  set round to round + 1.
+end
+print(total).
+EOF
+check "gc-stress" 0 "10000" $POR run "$TMP/gc.por"
+
+echo "integration: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

@@ -1,0 +1,392 @@
+#include "compile.h"
+#include "parser.h"
+#include "codegen.h"
+#include "stdlib_gen.h"
+
+void cs_init(CompileSession *cs) {
+  memset(cs, 0, sizeof *cs);
+  arena_init(&cs->a);
+  diags_init(&cs->errs);
+  image_init(&cs->img);
+  vec_init(&cs->modules);
+  vec_init(&cs->loading);
+  cs->entry_module = -1;
+  cs->next_global = POR_N_PRELUDE;
+  cs->from_dir = por_strdup(".");
+}
+
+void cs_free(CompileSession *cs) {
+  image_free(&cs->img);
+  diags_free(&cs->errs);
+  vec_free(&cs->modules);
+  vec_free(&cs->loading);
+  arena_free(&cs->a);
+  free(cs->from_dir);
+  memset(cs, 0, sizeof *cs);
+}
+
+void cs_clear_errors(CompileSession *cs) { diags_free(&cs->errs); }
+
+/* ---- helpers ---------------------------------------------------------- */
+
+static int key_in_vec(Vec *v, const char *key) {
+  for (int i = 0; i < v->len; i++)
+    if (strcmp((char *)v->items[i], key) == 0) return 1;
+  return 0;
+}
+
+static ModuleInfo *find_module(CompileSession *cs, const char *key) {
+  for (int i = 0; i < cs->modules.len; i++) {
+    ModuleInfo *m = cs->modules.items[i];
+    if (m->path && strcmp(m->path, key) == 0) return m; /* path holds the key */
+  }
+  return NULL;
+}
+
+static int img_add_const_str(Image *im, const char *s) {
+  int len = (int)strlen(s);
+  for (int i = 0; i < im->n_consts; i++)
+    if (im->consts[i].kind == C_STR && im->consts[i].slen == len &&
+        memcmp(im->consts[i].s, s, (size_t)len) == 0)
+      return i;
+  im->consts = por_realloc(im->consts, sizeof(Const) * (size_t)(im->n_consts + 1));
+  Const *c = &im->consts[im->n_consts];
+  c->kind = C_STR;
+  c->s = por_strndup(s, (size_t)len);
+  c->slen = len;
+  c->i = c->n = 0;
+  return im->n_consts++;
+}
+
+static void append_record(CompileSession *cs, RecordDef *rec) {
+  Image *im = &cs->img;
+  if (rec->global_idx >= 0) return; /* already appended */
+  im->records = por_realloc(im->records, sizeof(RecordDef) * (size_t)(im->n_records + 1));
+  RecordDef *d = &im->records[im->n_records];
+  d->name = rec->name;
+  d->nfields = rec->nfields;
+  d->field_names = por_calloc((size_t)(rec->nfields ? rec->nfields : 1), sizeof(char *));
+  d->field_len = por_calloc((size_t)(rec->nfields ? rec->nfields : 1), sizeof(int));
+  d->field_types = NULL;
+  for (int i = 0; i < rec->nfields; i++) {
+    d->field_names[i] = rec->field_names[i];
+    d->field_len[i] = rec->field_len[i];
+  }
+  d->global_idx = im->n_records;
+  d->owner = rec->owner;
+  rec->global_idx = im->n_records; /* NEW_RECORD operands read this */
+  im->n_records++;
+}
+
+/* Register (or refresh) the ModuleDef for a compiled module. */
+static int write_module_def(CompileSession *cs, ModuleInfo *mod, int init_proto) {
+  Image *im = &cs->img;
+  int user = mod->n_globals - POR_N_PRELUDE;
+  if (user < 0) user = 0;
+
+  /* collect user global names in slot order */
+  char **names = por_calloc((size_t)(user ? user : 1), sizeof(char *));
+  int k = 0;
+  for (int i = 0; i < mod->n_syms && k < user; i++) {
+    Sym *sy = &mod->syms[i];
+    if (sy->kind == SYM_TYPE) continue;
+    if (sy->slot < POR_N_PRELUDE) continue;
+    if (sy->slot != POR_N_PRELUDE + k) {
+      diags_add(&cs->errs, NULL, 0, 0, "internal: global slot ordering broken");
+      free(names);
+      return -1;
+    }
+    int kn = img_add_const_str(im, sy->name);
+    names[k++] = im->consts[kn].s;
+  }
+  if (k != user) {
+    diags_add(&cs->errs, NULL, 0, 0, "internal: global name count mismatch (%d vs %d)", k, user);
+    free(names);
+    return -1;
+  }
+
+  if (mod->module_idx >= 0) {
+    /* refresh in place (REPL) */
+    ModuleDef *m = &im->modules[mod->module_idx];
+    free(m->global_names);
+    m->global_names = names;
+    m->n_globals = user;
+    m->init_proto = init_proto;
+    return 0;
+  }
+
+  im->modules = por_realloc(im->modules, sizeof(ModuleDef) * (size_t)(im->n_modules + 1));
+  ModuleDef *m = &im->modules[im->n_modules];
+  int kn = img_add_const_str(im, mod->name);
+  m->name = im->consts[kn].s;
+  m->init_proto = init_proto;
+  m->n_globals = user;
+  m->global_names = names;
+  mod->module_idx = im->n_modules;
+  return im->n_modules++;
+}
+
+/* ---- the use hook ----------------------------------------------------- */
+
+static const char *stdlib_source(const char *name) {
+  for (int i = 0; por_stdlib_sources[i].name; i++)
+    if (strcmp(por_stdlib_sources[i].name, name) == 0)
+      return por_stdlib_sources[i].src;
+  return NULL;
+}
+
+static char *dir_of(const char *path) {
+  const char *slash = strrchr(path, '/');
+  if (!slash) return por_strdup(".");
+  if (slash == path) return por_strdup("/");
+  return por_strndup(path, (size_t)(slash - path));
+}
+
+static char *read_file_or_null(const char *path, char **out_name) {
+  FILE *f = fopen(path, "rb");
+  if (!f) return NULL;
+  Buf b;
+  buf_init(&b);
+  char tmp[8192];
+  size_t n;
+  while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) buf_write(&b, tmp, n);
+  int bad = ferror(f);
+  fclose(f);
+  if (bad) { buf_free(&b); return NULL; }
+  *out_name = por_strdup(path);
+  return buf_take(&b);
+}
+
+/* forward */
+static ModuleInfo *compile_unit(CompileSession *cs, Source *src, const char *key,
+                                const char *display, const char *from_dir,
+                                ModuleInfo *reuse);
+
+static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
+                            const char *from_dir, int line, int col) {
+  CompileSession *cs = ud;
+  char *key = NULL;
+  const char *src_text = NULL;
+  char *file_text = NULL;
+  char *src_name = NULL;
+  char *resolved = NULL;
+
+  if (path) {
+    /* file import, relative to the importing file's directory */
+    resolved = por_strdup(from_dir && *from_dir ? from_dir : ".");
+    char *cand = por_alloc(strlen(resolved) + strlen(path) + 8);
+    sprintf(cand, "%s/%s", resolved, path);
+    file_text = read_file_or_null(cand, &src_name);
+    if (!file_text && !strchr(path, '.')) {
+      /* try adding .por */
+      char *cand2 = por_alloc(strlen(cand) + 5);
+      sprintf(cand2, "%s.por", cand);
+      file_text = read_file_or_null(cand2, &src_name);
+      if (file_text) { free(cand); cand = cand2; }
+      else free(cand2);
+    }
+    if (!file_text) {
+      diags_add(&cs->errs, NULL, line, col, "cannot load module \"%s\"", path);
+      free(resolved);
+      return NULL;
+    }
+    key = cand;
+    src_text = file_text;
+    free(resolved);
+  } else {
+    /* bare name: standard library */
+    src_text = stdlib_source(name);
+    if (!src_text) {
+      diags_add(&cs->errs, NULL, line, col,
+                "unknown module '%s' (standard library modules are "
+                "Math, Strings, Collections, IO, Files, Time; "
+                "files must be quoted: use \"file\".)", name);
+      return NULL;
+    }
+    key = por_alloc(strlen(name) + 6);
+    sprintf(key, "std:%s", name);
+  }
+
+  ModuleInfo *existing = find_module(cs, key);
+  if (existing) { free(key); free(file_text); free(src_name); return existing; }
+  if (key_in_vec(&cs->loading, key)) {
+    diags_add(&cs->errs, NULL, line, col, "cyclic import of '%s'", path ? path : name);
+    free(key); free(file_text); free(src_name);
+    return NULL;
+  }
+
+  /* display name for path imports: basename without the .por suffix */
+  char display_buf[128];
+  const char *display = name;
+  if (path) {
+    const char *base = strrchr(src_name ? src_name : path, '/');
+    base = base ? base + 1 : (src_name ? src_name : path);
+    snprintf(display_buf, sizeof display_buf, "%s", base);
+    char *dot = strrchr(display_buf, '.');
+    if (dot && strcmp(dot, ".por") == 0) *dot = 0;
+    display = display_buf;
+  }
+
+  Source *src = source_from_string(src_name ? src_name : key, src_text);
+  free(file_text);
+  free(src_name);
+  ModuleInfo *m = compile_unit(cs, src, key, display, dir_of(src->name), NULL);
+  free(key);
+  return m;
+}
+
+/* ---- compiling one unit ----------------------------------------------- */
+
+static ModuleInfo *compile_unit(CompileSession *cs, Source *src, const char *key,
+                                const char *display, const char *from_dir,
+                                ModuleInfo *reuse) {
+  Image *im = &cs->img;
+  vec_push(&cs->loading, (void *)key);
+
+  Parser p;
+  parser_init(&p, src, &cs->a, &cs->errs);
+  Node *prog = parse_program(&p);
+  if (!prog) {
+    if (cs->loading.len > 0) cs->loading.len--;
+    return NULL;
+  }
+  if (cs->repl_print && prog->n_items > 0) {
+    Node *last = prog->items[prog->n_items - 1];
+    if (last->kind == N_EXPRSTMT) last->flag = 1;
+  }
+
+  ModuleInfo *mod = reuse;
+  if (!mod) {
+    mod = arena_alloc(&cs->a, sizeof(ModuleInfo));
+    mod->name = arena_strdup(&cs->a, display ? display : src->name);
+    mod->module_idx = -1;
+  }
+  if (!mod->path) mod->path = arena_strdup(&cs->a, key ? key : "");
+
+  SemaEnv env;
+  memset(&env, 0, sizeof env);
+  env.a = &cs->a;
+  env.errs = &cs->errs;
+  env.use_hook = use_hook;
+  env.use_ud = cs;
+
+  int next_global = reuse ? cs->next_global : POR_N_PRELUDE;
+  int sym_snapshot = mod->n_syms;
+  if (!sema_analyze(&env, prog, mod, from_dir, next_global)) {
+    if (reuse) {
+      /* roll back partial symbols so a corrected snippet reuses slots */
+      mod->n_syms = sym_snapshot;
+      cs->next_global = mod->n_globals;
+    }
+    if (cs->loading.len > 0) cs->loading.len--;
+    return NULL;
+  }
+  if (reuse) cs->next_global = mod->n_globals;
+
+  /* record table (dependency records were appended first) */
+  for (int i = 0; i < prog->n_items; i++)
+    if (prog->items[i]->kind == N_TYPEDECL && prog->items[i]->rec)
+      append_record(cs, prog->items[i]->rec);
+
+  int init_proto = im->n_protos; /* codegen adds the init proto first */
+  if (codegen_module(&env, prog, mod, im) != 0) {
+    if (cs->loading.len > 0) cs->loading.len--;
+    return NULL;
+  }
+  if (write_module_def(cs, mod, init_proto) < 0) {
+    if (cs->loading.len > 0) cs->loading.len--;
+    return NULL;
+  }
+
+  if (!reuse) vec_push(&cs->modules, mod);
+  if (cs->loading.len > 0) cs->loading.len--;
+  return mod;
+}
+
+/* ---- public entry points ---------------------------------------------- */
+
+static char *first_error(CompileSession *cs) {
+  if (cs->errs.len == 0) return por_strdup("compilation failed");
+  return por_strdup(cs->errs.items[0].msg);
+}
+
+static Image *finish(CompileSession *cs, ModuleInfo *mod, char **err) {
+  Image *im = &cs->img;
+  cs->entry_module = mod->module_idx;
+  im->entry_module = mod->module_idx;
+  im->entry_proto = im->modules[mod->module_idx].init_proto;
+  cs->next_global = mod->n_globals;
+  char *verr = NULL;
+  if (image_verify(im, &verr) != 0) {
+    diags_add(&cs->errs, NULL, 0, 0, "verification failed: %s", verr ? verr : "?");
+    free(verr);
+    *err = first_error(cs);
+    return NULL;
+  }
+  if (cs->errs.len > 0) {
+    *err = first_error(cs);
+    return NULL;
+  }
+  *err = NULL;
+  return im;
+}
+
+Image *cs_compile_file(CompileSession *cs, const char *path, char **err) {
+  *err = NULL;
+  char *text = NULL, *name = NULL;
+  text = read_file_or_null(path, &name);
+  if (!text) {
+    *err = por_alloc(128);
+    snprintf(*err, 128, "cannot read '%s'", path);
+    return NULL;
+  }
+  Source *src = source_from_string(name, text);
+  free(text);
+  free(name);
+  char *dir = dir_of(path);
+  char *key = por_strdup(path);
+  ModuleInfo *mod = compile_unit(cs, src, key, NULL, dir, NULL);
+  free(key);
+  free(dir);
+  if (!mod) {
+    *err = first_error(cs);
+    return NULL;
+  }
+  return finish(cs, mod, err);
+}
+
+Image *cs_compile_string(CompileSession *cs, const char *name,
+                         const char *source, char **err) {
+  *err = NULL;
+  Source *src = source_from_string(name, source);
+  char *key = por_strdup(name);
+  ModuleInfo *mod = compile_unit(cs, src, key, "main", cs->from_dir, NULL);
+  free(key);
+  if (!mod) {
+    *err = first_error(cs);
+    return NULL;
+  }
+  return finish(cs, mod, err);
+}
+
+Image *cs_compile_snippet(CompileSession *cs, const char *source, char **err) {
+  *err = NULL;
+  /* the persistent main module */
+  ModuleInfo *main_mod = NULL;
+  if (cs->entry_module >= 0)
+    main_mod = cs->modules.items[0]; /* main is registered first */
+
+  Source *src = source_from_string("<repl>", source);
+  char *key = por_strdup("<repl>");
+  if (!main_mod) {
+    main_mod = compile_unit(cs, src, key, "repl", cs->from_dir, NULL);
+    free(key);
+    if (!main_mod) { *err = first_error(cs); return NULL; }
+    return finish(cs, main_mod, err);
+  }
+  /* subsequent snippets: reuse module info, symbols and global slots */
+  main_mod = compile_unit(cs, src, key, "repl", cs->from_dir, main_mod);
+  free(key);
+  if (!main_mod) { *err = first_error(cs); return NULL; }
+  return finish(cs, main_mod, err);
+}
