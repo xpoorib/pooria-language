@@ -83,7 +83,7 @@ let      fix      be       set      to
 if       then     else     while    do
 for      in       from     by
 return   break    continue raise
-attempt  rescue
+attempt  rescue   end
 and      or       not
 true     false    nil
 ```
