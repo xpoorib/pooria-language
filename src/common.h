@@ -64,6 +64,9 @@ int diags_print(DiagList *d, FILE *out); /* returns count */
 /* CRC32 (IEEE) used by the bytecode file format. */
 uint32_t por_crc32(const uint8_t *data, size_t n);
 
+/* Prelude global slot count (fixed native bindings in every module). */
+#define POR_N_PRELUDE 7
+
 /* ---- arena: bump allocator for compiler data (AST, types, strings) ---- */
 typedef struct ArenaChunk ArenaChunk;
 typedef struct {

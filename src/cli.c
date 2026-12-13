@@ -1,0 +1,283 @@
+/* The `por` command-line compiler and runner. */
+
+#include "compile.h"
+#include "vm.h"
+#include <errno.h>
+
+void repl_run(void); /* repl.c */
+
+static void print_diags(CompileSession *cs) {
+  diags_print(&cs->errs, stderr);
+}
+
+static int cmd_run(const char *path) {
+  CompileSession cs;
+  cs_init(&cs);
+  char *err = NULL;
+  Image *im = cs_compile_file(&cs, path, &err);
+  if (!im) {
+    print_diags(&cs);
+    if (cs.errs.len == 0) fprintf(stderr, "pooria: %s\n", err ? err : "compile failed");
+    free(err);
+    cs_free(&cs);
+    return 1;
+  }
+  free(err);
+  char *verr = NULL;
+  VM *vm = vm_create(im, &verr);
+  if (!vm) {
+    fprintf(stderr, "pooria: %s\n", verr ? verr : "vm init failed");
+    free(verr);
+    cs_free(&cs);
+    return 1;
+  }
+  free(verr);
+  char *runerr = NULL;
+  int rc = vm_run_program(vm, &runerr);
+  int code = 0;
+  if (rc != 0) {
+    fprintf(stderr, "%s\n", runerr ? runerr : "runtime error");
+    code = 1;
+  } else if (vm->exit_requested) {
+    code = vm->exit_code;
+  }
+  free(runerr);
+  vm_destroy(vm);
+  cs_free(&cs);
+  return code;
+}
+
+static int cmd_build(const char *path, const char *out_path) {
+  CompileSession cs;
+  cs_init(&cs);
+  char *err = NULL;
+  Image *im = cs_compile_file(&cs, path, &err);
+  if (!im) {
+    print_diags(&cs);
+    if (cs.errs.len == 0) fprintf(stderr, "pooria: %s\n", err ? err : "compile failed");
+    free(err);
+    cs_free(&cs);
+    return 1;
+  }
+  free(err);
+  size_t len = 0;
+  uint8_t *buf = pbc_serialize(im, &len);
+  FILE *f = fopen(out_path, "wb");
+  if (!f) {
+    fprintf(stderr, "pooria: cannot write '%s': %s\n", out_path, strerror(errno));
+    free(buf);
+    cs_free(&cs);
+    return 1;
+  }
+  if (fwrite(buf, 1, len, f) != len) {
+    fprintf(stderr, "pooria: short write to '%s'\n", out_path);
+    fclose(f);
+    free(buf);
+    cs_free(&cs);
+    return 1;
+  }
+  fclose(f);
+  free(buf);
+  printf("wrote %s (%zu bytes)\n", out_path, len);
+  cs_free(&cs);
+  return 0;
+}
+
+static int cmd_check(const char *path) {
+  CompileSession cs;
+  cs_init(&cs);
+  char *err = NULL;
+  Image *im = cs_compile_file(&cs, path, &err);
+  if (!im) {
+    print_diags(&cs);
+    if (cs.errs.len == 0) fprintf(stderr, "pooria: %s\n", err ? err : "check failed");
+    free(err);
+    cs_free(&cs);
+    return 1;
+  }
+  free(err);
+  printf("%s: OK (%d module(s), %d proto(s))\n", path, cs.img.n_modules, cs.img.n_protos);
+  cs_free(&cs);
+  return 0;
+}
+
+static int cmd_dis(const char *path) {
+  size_t n = strlen(path);
+  if (n > 4 && strcmp(path + n - 4, ".pbc") == 0) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+      fprintf(stderr, "pooria: cannot read '%s'\n", path);
+      return 1;
+    }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *buf = por_alloc((size_t)sz);
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+      fprintf(stderr, "pooria: read error\n");
+      fclose(f);
+      free(buf);
+      return 1;
+    }
+    fclose(f);
+    char *err = NULL;
+    Image *im = pbc_load(buf, (size_t)sz, &err);
+    free(buf);
+    if (!im) {
+      fprintf(stderr, "pooria: %s\n", err ? err : "load failed");
+      free(err);
+      return 1;
+    }
+    disasm_image(im, stdout);
+    image_free(im);
+    free(im);
+    return 0;
+  }
+  CompileSession cs;
+  cs_init(&cs);
+  char *err = NULL;
+  Image *im = cs_compile_file(&cs, path, &err);
+  if (!im) {
+    print_diags(&cs);
+    if (cs.errs.len == 0) fprintf(stderr, "pooria: %s\n", err ? err : "compile failed");
+    free(err);
+    cs_free(&cs);
+    return 1;
+  }
+  free(err);
+  disasm_image(im, stdout);
+  cs_free(&cs);
+  return 0;
+}
+
+static int cmd_run_pbc(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) {
+    fprintf(stderr, "pooria: cannot read '%s'\n", path);
+    return 1;
+  }
+  fseek(f, 0, SEEK_END);
+  long sz = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  uint8_t *buf = por_alloc((size_t)sz);
+  if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+    fprintf(stderr, "pooria: read error\n");
+    fclose(f);
+    free(buf);
+    return 1;
+  }
+  fclose(f);
+  char *err = NULL;
+  Image *im = pbc_load(buf, (size_t)sz, &err);
+  free(buf);
+  if (!im) {
+    fprintf(stderr, "pooria: %s\n", err ? err : "load failed");
+    free(err);
+    return 1;
+  }
+  VM *vm = vm_create(im, &err);
+  if (!vm) {
+    fprintf(stderr, "pooria: %s\n", err ? err : "vm init failed");
+    free(err);
+    image_free(im);
+    free(im);
+    return 1;
+  }
+  free(err);
+  char *runerr = NULL;
+  int rc = vm_run_program(vm, &runerr);
+  int code = 0;
+  if (rc != 0) {
+    fprintf(stderr, "%s\n", runerr ? runerr : "runtime error");
+    code = 1;
+  } else if (vm->exit_requested) {
+    code = vm->exit_code;
+  }
+  free(runerr);
+  vm_destroy(vm);
+  image_free(im);
+  free(im);
+  return code;
+}
+
+static void usage(FILE *out) {
+  fprintf(out,
+    "pooria %s - the POORIA programming language\n"
+    "\n"
+    "usage:\n"
+    "  por run <file.por>       compile and execute a program\n"
+    "  por run <file.pbc>       execute compiled bytecode\n"
+    "  por build <file.por> [-o out.pbc]\n"
+    "                           compile to a .pbc bytecode file\n"
+    "  por check <file.por>     parse, analyze and verify without running\n"
+    "  por dis <file>           disassemble a .por or .pbc file\n"
+    "  por repl                 start the interactive REPL\n"
+    "  por <file.por>           shorthand for 'por run'\n"
+    "  por version              print the version\n",
+    POR_VERSION);
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) {
+    repl_run();
+    return 0;
+  }
+  const char *cmd = argv[1];
+  if (strcmp(cmd, "version") == 0 || strcmp(cmd, "--version") == 0 ||
+      strcmp(cmd, "-v") == 0) {
+    printf("pooria %s\n", POR_VERSION);
+    return 0;
+  }
+  if (strcmp(cmd, "help") == 0 || strcmp(cmd, "--help") == 0 || strcmp(cmd, "-h") == 0) {
+    usage(stdout);
+    return 0;
+  }
+  if (strcmp(cmd, "repl") == 0) {
+    repl_run();
+    return 0;
+  }
+  if (strcmp(cmd, "run") == 0) {
+    if (argc < 3) { fprintf(stderr, "por run: missing file\n"); return 2; }
+    size_t n = strlen(argv[2]);
+    if (n > 4 && strcmp(argv[2] + n - 4, ".pbc") == 0) return cmd_run_pbc(argv[2]);
+    return cmd_run(argv[2]);
+  }
+  if (strcmp(cmd, "build") == 0) {
+    if (argc < 3) { fprintf(stderr, "por build: missing file\n"); return 2; }
+    const char *out = NULL;
+    for (int i = 3; i < argc - 1; i++)
+      if (strcmp(argv[i], "-o") == 0) out = argv[i + 1];
+    char buf[4096];
+    if (!out) {
+      snprintf(buf, sizeof buf, "%s", argv[2]);
+      char *dot = strrchr(buf, '.');
+      if (dot && strcmp(dot, ".por") == 0) strcpy(dot, ".pbc");
+      else strncat(buf, ".pbc", sizeof buf - strlen(buf) - 1);
+      out = buf;
+    }
+    return cmd_build(argv[2], out);
+  }
+  if (strcmp(cmd, "check") == 0) {
+    if (argc < 3) { fprintf(stderr, "por check: missing file\n"); return 2; }
+    return cmd_check(argv[2]);
+  }
+  if (strcmp(cmd, "dis") == 0) {
+    if (argc < 3) { fprintf(stderr, "por dis: missing file\n"); return 2; }
+    return cmd_dis(argv[2]);
+  }
+  if (strcmp(cmd, "fmt") == 0 || strcmp(cmd, "test") == 0 ||
+      strcmp(cmd, "pkg") == 0 || strcmp(cmd, "dbg") == 0 ||
+      strcmp(cmd, "lsp") == 0) {
+    fprintf(stderr, "por %s: not available in this release (see ROADMAP.md)\n", cmd);
+    return 2;
+  }
+  /* shorthand: por file.por */
+  if (argc == 2) {
+    size_t n = strlen(cmd);
+    if (n > 4 && strcmp(cmd + n - 4, ".pbc") == 0) return cmd_run_pbc(cmd);
+    return cmd_run(cmd);
+  }
+  fprintf(stderr, "por: unknown command '%s'\n", cmd);
+  usage(stderr);
+  return 2;
+}

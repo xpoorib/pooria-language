@@ -299,7 +299,7 @@ static int capture_into(Sema *s, Binding *b, int depth) {
 /* ================= symbol helpers ===================================== */
 
 static void export_sym(Sema *s, const char *name, SymKind kind, Type *ty,
-                       FuncSig *sig, RecordDef *rec, int is_fix) {
+                       FuncSig *sig, RecordDef *rec, int is_fix, int slot) {
   ModuleInfo *m = s->mod;
   m->syms = arena_grow(A(s), m->syms, m->n_syms, sizeof(Sym));
   Sym *sy = &m->syms[m->n_syms++];
@@ -309,6 +309,7 @@ static void export_sym(Sema *s, const char *name, SymKind kind, Type *ty,
   sy->sig = sig;
   sy->rec = rec;
   sy->is_fix = is_fix;
+  sy->slot = slot;
 }
 
 static int alloc_global(Sema *s, Node *n, const char *name) {
@@ -526,7 +527,7 @@ static Type *sema_ident(Sema *s, Node *e) {
     e->res = RES_GLOBAL;
     e->slot = ps;
     e->sig = prelude_sig(s, ps);
-    return e->sig->ret;
+    return type_func(a); /* a callable; the signature rides on e->sig */
   }
   serr(s, e, "undefined name '%s'", e->name);
   return type_poison(a);
@@ -699,7 +700,7 @@ void sema_function(Sema *s, Node *n) {
         b->slot = alloc_global(s, n, n->name);
         n->slot = b->slot;
         n->res = RES_GLOBAL;
-        export_sym(s, n->name, SYM_FUNCTION, type_func(a), sig, NULL, 0);
+        export_sym(s, n->name, SYM_FUNCTION, type_func(a), sig, NULL, 0, b->slot);
       } else {
         b->slot = fc_top(s)->next_slot++;
         n->slot = b->slot;
@@ -719,6 +720,7 @@ void sema_function(Sema *s, Node *n) {
     b->func_depth = fc_top(s)->func_depth;
     b->param_idx = i;
     b->decl = n;
+    b->slot = i;
     p->slot = i;
     p->res = RES_LOCAL;
   }
@@ -727,6 +729,7 @@ void sema_function(Sema *s, Node *n) {
   if (ret->kind != TY_VOID && body && !always_returns(body))
     serr(s, n, "function '%s' may finish without returning a %s value",
          n->name ? n->name : "function", type_to_string(a, ret));
+  fi->n_slots = fc_top(s)->next_slot;
   pop_scope(s);
   s->n_fstack--;
 }
@@ -776,7 +779,7 @@ static void sema_decl(Sema *s, Node *n) { /* N_LET / N_FIX */
     b->slot = alloc_global(s, n, n->name);
     n->slot = b->slot;
     n->res = RES_GLOBAL;
-    export_sym(s, n->name, SYM_VALUE, ann, NULL, NULL, b->is_fix);
+    export_sym(s, n->name, SYM_VALUE, ann, NULL, NULL, b->is_fix, b->slot);
   } else {
     b->slot = fc_top(s)->next_slot++;
     n->slot = b->slot;
@@ -888,6 +891,9 @@ static void sema_forrange(Sema *s, Node *n) {
   b->slot = fc_top(s)->next_slot++;
   n->slot = b->slot;
   n->type = type_int(a);
+  /* hidden temp slots: n->i = 'to' limit, n->flag = 'by' step */
+  n->i = fc_top(s)->next_slot++;
+  n->flag = fc_top(s)->next_slot++;
 
   fc_top(s)->loop_depth++;
   sema_block(s, n->d);
@@ -997,7 +1003,7 @@ static void sema_stmt(Sema *s, Node *n) {
       n->slot = b->slot;
       n->res = RES_GLOBAL;
       n->mod = m;
-      export_sym(s, bname, SYM_MODULE, b->ty, NULL, NULL, 1);
+      export_sym(s, bname, SYM_MODULE, b->ty, NULL, NULL, 1, b->slot);
       break;
     }
     case N_TYPEDECL: {
@@ -1013,7 +1019,7 @@ static void sema_stmt(Sema *s, Node *n) {
       rec->field_names = arena_alloc(a, sizeof(char *) * (size_t)(n->n_items ? n->n_items : 1));
       rec->field_len = arena_alloc(a, sizeof(int) * (size_t)(n->n_items ? n->n_items : 1));
       rec->field_types = arena_alloc(a, sizeof(Type *) * (size_t)(n->n_items ? n->n_items : 1));
-      rec->global_idx = (*s->env->next_record_idx)++;
+      rec->global_idx = -1; /* assigned when appended to the image */
       rec->owner = s->mod;
       for (int i = 0; i < n->n_items; i++) {
         rec->field_names[i] = arena_strdup(a, n->items[i]->name);
@@ -1021,7 +1027,7 @@ static void sema_stmt(Sema *s, Node *n) {
         rec->field_types[i] = type_any(a);
       }
       n->rec = rec;
-      export_sym(s, n->name, SYM_TYPE, type_record(a, rec), NULL, rec, 1);
+      export_sym(s, n->name, SYM_TYPE, type_record(a, rec), NULL, rec, 1, -1);
       /* register a value binding so `Point{..}` and `as Point` resolve;
        * referencing it as a value errors in sema_ident */
       Binding *b = bind_add(s, n->name);
@@ -1066,7 +1072,7 @@ static void sema_stmt(Sema *s, Node *n) {
       b->decl = n;
       n->slot = b->slot;
       n->res = RES_GLOBAL;
-      export_sym(s, n->name, SYM_FUNCTION, type_func(a), sig, NULL, 0);
+      export_sym(s, n->name, SYM_FUNCTION, type_func(a), sig, NULL, 0, b->slot);
       break;
     }
     case N_BLOCK: sema_block(s, n); break;
@@ -1098,10 +1104,29 @@ int sema_analyze(SemaEnv *env, Node *program, ModuleInfo *mod,
   push_scope(&s, 1); /* module scope */
   push_fctx(&s, NULL, NULL, NULL, 0); /* module top: depth 0 */
 
+  /* A reused module (REPL) already owns globals: re-seed them so later
+   * snippets can reference earlier declarations. */
+  for (int i = 0; i < mod->n_syms; i++) {
+    Sym *sy = &mod->syms[i];
+    Binding *b = bind_add(&s, sy->name);
+    b->name = sy->name; /* keep the existing (arena) string */
+    b->kind = sy->kind;
+    b->ty = sy->ty;
+    b->sig = sy->sig;
+    b->rec = sy->rec;
+    b->is_fix = sy->is_fix;
+    b->is_global = 1;
+    b->func_depth = 0;
+    b->slot = sy->slot;
+    if (sy->kind == SYM_MODULE && sy->ty && sy->ty->mi)
+      vec_push(&s.used_mods, sy->ty->mi);
+  }
+
   for (int i = 0; i < program->n_items; i++)
     sema_stmt(&s, program->items[i]);
 
   mod->n_globals = s.next_global;
+  program->slot = s.fstack[0]->next_slot; /* module-init frame slot count */
 
   pop_scope(&s);
   free(s.scopes);

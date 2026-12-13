@@ -53,6 +53,7 @@ typedef struct {
   FuncSig *sig;         /* SYM_FUNCTION */
   RecordDef *rec;       /* SYM_TYPE */
   int is_fix;           /* immutable */
+  int slot;             /* global slot (-1 for types) */
 } Sym;
 
 struct ModuleInfo {

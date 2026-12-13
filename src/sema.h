@@ -11,8 +11,7 @@
 
 #include "ast.h"
 
-#define POR_N_PRELUDE 7
-/* Prelude global slots (fixed in every module):
+/* Prelude global slots (fixed in every module, see POR_N_PRELUDE):
  *   0 print  1 input  2 len  3 type_of  4 to_text  5 to_int  6 to_num */
 
 int prelude_slot(const char *name); /* -1 if not a prelude name */
@@ -45,7 +44,6 @@ typedef ModuleInfo *(*SemaUseHook)(void *ud, const char *name, const char *path,
 typedef struct {
   Arena *a;
   DiagList *errs;
-  int *next_record_idx;       /* program-wide record counter */
   SemaUseHook use_hook;
   void *use_ud;
 } SemaEnv;

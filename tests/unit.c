@@ -232,12 +232,10 @@ static int sema_run(const char *src, DiagList *errs, Node **out_prog, Arena *a) 
   source_free(s);
   if (!prog) return 0;
   if (out_prog) *out_prog = prog;
-  static int rec_idx;
   SemaEnv env;
   memset(&env, 0, sizeof env);
   env.a = a;
   env.errs = errs;
-  env.next_record_idx = &rec_idx;
   static ModuleInfo mod;
   memset(&mod, 0, sizeof mod);
   mod.name = "main";

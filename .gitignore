@@ -1,0 +1,5 @@
+por
+tests/unit
+src/stdlib_gen.c
+*.o
+*.pbc
