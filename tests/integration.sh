@@ -221,6 +221,22 @@ IO.exit(9).
 EOF
 check "exit-code" 9 "(ignore)" $POR run "$TMP/exit9.por"
 
+# --- Int -> Num widening (runtime conversion) ---------------------------
+cat > "$TMP/widen.por" <<'EOF'
+use Math.
+use Collections.
+let n as Num be 7.
+print(n * 2.0).
+print(Math.sqrt(4)).
+function mean(xs as List[Int]) as Num
+  let t as Num be Collections.sum(xs).
+  let c as Num be len(xs).
+  return t / c.
+end
+print(mean([1, 2, 3, 4])).
+EOF
+check "widening" 0 "$(printf '14.0\n2.0\n2.5')" $POR run "$TMP/widen.por"
+
 # --- GC stress: heavy allocation forces collections ----------------------
 cat > "$TMP/gc.por" <<'EOF'
 use Collections.

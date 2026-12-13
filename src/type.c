@@ -165,6 +165,7 @@ const char *node_kind_name(NodeKind k) {
     case N_MAPLIT: return "map literal";
     case N_RECLIT: return "record literal";
     case N_FUNCEXPR: return "function expression";
+    case N_WIDEN: return "widened expression";
   }
   return "?";
 }

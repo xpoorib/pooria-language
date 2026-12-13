@@ -75,7 +75,8 @@ typedef enum {
   N_BLOCK,
   N_BINARY, N_UNARY, N_CALL, N_INDEX, N_MEMBER, N_IDENT,
   N_INT, N_FLOAT, N_STR, N_BOOL, N_NIL,
-  N_LISTLIT, N_MAPLIT, N_RECLIT, N_FUNCEXPR
+  N_LISTLIT, N_MAPLIT, N_RECLIT, N_FUNCEXPR,
+  N_WIDEN          /* sema-inserted Int -> Num conversion (never parsed) */
 } NodeKind;
 
 /* How an identifier resolved (sema). */

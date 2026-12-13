@@ -32,7 +32,7 @@ typedef enum {
   OP_STORE_GLOBAL,  /* u16 slot */
   OP_PUSH_MODULE,   /* u16 module index */
   OP_PUSH_NATIVE,   /* u16 const (native name) */
-  OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD, OP_NEG,
+  OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD, OP_NEG, OP_TONUM,
   OP_EQ, OP_NE, OP_LT, OP_LE, OP_GT, OP_GE, OP_NOT,
   OP_JMP,           /* i32 relative */
   OP_JMP_IF_FALSE,  /* i32 relative, pops */

@@ -110,6 +110,14 @@ static int proto_line(const Proto *p, int ip) {
   return (int)best;
 }
 
+/* numeric pair: the Int -> Num widening means a statically-Num value may
+ * still be tagged Int at runtime; arithmetic coerces in that case. */
+static inline int numeric_pair(Value a, Value b) {
+  return (a.tag == VAL_INT || a.tag == VAL_NUM) &&
+         (b.tag == VAL_INT || b.tag == VAL_NUM);
+}
+static inline double to_f(Value v) { return v.tag == VAL_INT ? (double)v.i : v.n; }
+
 static void print_trace(VM *vm, FILE *out) {
   Buf scratch;
   buf_init(&scratch);
@@ -326,6 +334,8 @@ static int run(VM *vm) {
           Str *r = str_concat(vm, (Str *)a.o, (Str *)b.o);
           vm->top -= 2;
           push(vm, val_obj((Obj *)r));
+        } else if (numeric_pair(a, b)) {
+          push(vm, val_num(to_f(a) + to_f(b)));
         } else {
           push(vm, a); push(vm, b);
           vm_raise_msg(vm, "fault", "cannot add %s and %s",
@@ -345,6 +355,8 @@ static int run(VM *vm) {
           push(vm, val_int(r));
         } else if (a.tag == VAL_NUM && b.tag == VAL_NUM) {
           push(vm, val_num(a.n - b.n));
+        } else if (numeric_pair(a, b)) {
+          push(vm, val_num(to_f(a) - to_f(b)));
         } else {
           push(vm, a); push(vm, b);
           vm_raise_msg(vm, "fault", "cannot subtract %s from %s",
@@ -387,6 +399,8 @@ static int run(VM *vm) {
           push(vm, val_int(a.i / b.i));
         } else if (a.tag == VAL_NUM && b.tag == VAL_NUM) {
           push(vm, val_num(a.n / b.n));
+        } else if (numeric_pair(a, b)) {
+          push(vm, val_num(to_f(a) / to_f(b)));
         } else {
           push(vm, a); push(vm, b);
           vm_raise_msg(vm, "fault", "cannot divide these operands");
@@ -405,6 +419,8 @@ static int run(VM *vm) {
           push(vm, val_int(r));
         } else if (a.tag == VAL_NUM && b.tag == VAL_NUM) {
           push(vm, val_num(fmod(a.n, b.n)));
+        } else if (numeric_pair(a, b)) {
+          push(vm, val_num(fmod(to_f(a), to_f(b))));
         } else {
           push(vm, a); push(vm, b);
           vm_raise_msg(vm, "fault", "cannot compute remainder of these operands");
@@ -426,8 +442,22 @@ static int run(VM *vm) {
       }
 
       /* ---- comparison ---- */
-      case OP_EQ: { Value b = pop(vm), a = pop(vm); push(vm, val_bool(value_eq(a, b))); break; }
-      case OP_NE: { Value b = pop(vm), a = pop(vm); push(vm, val_bool(!value_eq(a, b))); break; }
+      case OP_EQ: {
+        Value b = pop(vm), a = pop(vm);
+        int eq = (numeric_pair(a, b) && a.tag != b.tag)
+                     ? to_f(a) == to_f(b)
+                     : value_eq(a, b);
+        push(vm, val_bool(eq));
+        break;
+      }
+      case OP_NE: {
+        Value b = pop(vm), a = pop(vm);
+        int eq = (numeric_pair(a, b) && a.tag != b.tag)
+                     ? to_f(a) == to_f(b)
+                     : value_eq(a, b);
+        push(vm, val_bool(!eq));
+        break;
+      }
       case OP_LT: case OP_LE: case OP_GT: case OP_GE: {
         Value b = pop(vm), a = pop(vm);
         int cmp = 0, ok = 1;
@@ -435,6 +465,9 @@ static int run(VM *vm) {
           cmp = a.i < b.i ? -1 : a.i > b.i ? 1 : 0;
         } else if (a.tag == VAL_NUM && b.tag == VAL_NUM) {
           cmp = a.n < b.n ? -1 : a.n > b.n ? 1 : 0;
+        } else if (numeric_pair(a, b)) {
+          double x = to_f(a), y = to_f(b);
+          cmp = x < y ? -1 : x > y ? 1 : 0;
         } else if (is_obj(a, OBJ_STR) && is_obj(b, OBJ_STR)) {
           Str *x = (Str *)a.o, *y = (Str *)b.o;
           int n = x->len < y->len ? x->len : y->len;
@@ -455,6 +488,15 @@ static int run(VM *vm) {
           default: r = cmp >= 0; break;
         }
         push(vm, val_bool(r));
+        break;
+      }
+      case OP_TONUM: {
+        Value v = peek(vm, 0);
+        if (v.tag == VAL_INT) vm->stack[vm->top - 1] = val_num((double)v.i);
+        else if (v.tag != VAL_NUM) {
+          vm_raise_msg(vm, "fault", "cannot convert %s to Num",
+                       vm_type_name(vm, v));
+        }
         break;
       }
       case OP_NOT: {

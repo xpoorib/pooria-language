@@ -248,6 +248,7 @@ static int verify_proto(Ver *v, int pidx) {
       case OP_INDEX_GET:
         need = 2; nd = d - 1; break;
       case OP_NEG: case OP_NOT: case OP_BOX: case OP_FIELD_GET:
+      case OP_TONUM:
       case OP_ITER_NEW:
         need = 1; nd = d; break;
       case OP_POP_TRY:

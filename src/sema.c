@@ -324,6 +324,7 @@ static int alloc_global(Sema *s, Node *n, const char *name) {
 /* ================= expression analysis ================================= */
 
 static Type *sema_expr(Sema *s, Node *e);
+static Node *widen_num(Sema *s, Node *e, Type *got, Type *want);
 
 static int always_returns(Node *n);
 
@@ -353,6 +354,7 @@ static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
   int ok = 1;
   for (int i = 0; i < call->n_items; i++) {
     Type *at = sema_expr(s, call->items[i]);
+    call->items[i] = widen_num(s, call->items[i], at, sig->ptypes[i]);
     if (!type_compatible(sig->ptypes[i], at)) {
       char *want = type_to_string(A(s), sig->ptypes[i]);
       char *got = type_to_string(A(s), at);
@@ -562,6 +564,7 @@ static Type *sema_expr(Sema *s, Node *e) {
       break;
     }
     case N_CALL: t = sema_call(s, e); break;
+    case N_WIDEN: t = e->type ? e->type : type_num(a); break;
     case N_INDEX: t = sema_index(s, e); break;
     case N_MEMBER: t = sema_member(s, e); break;
     case N_LISTLIT: {
@@ -621,6 +624,10 @@ static Type *sema_expr(Sema *s, Node *e) {
           e->ord[i] = j;
         }
         Type *ft = sema_expr(s, e->items[i]);
+        if (j >= 0 && rec->field_types) {
+          e->items[i] = widen_num(s, e->items[i], ft, rec->field_types[j]);
+          ft = e->items[i]->type ? e->items[i]->type : ft;
+        }
         if (j >= 0 && rec->field_types && !type_compatible(rec->field_types[j], ft)) {
           char *want = type_to_string(a, rec->field_types[j]);
           char *got = type_to_string(a, ft);
@@ -736,6 +743,19 @@ void sema_function(Sema *s, Node *n) {
 
 /* ================= statement analysis ================================== */
 
+/* Int -> Num widening: wrap the analyzed expression in an explicit runtime
+ * conversion so Num-typed slots actually hold Num values. */
+static Node *widen_num(Sema *s, Node *e, Type *got, Type *want) {
+  if (!e || !want || !got) return e;
+  if (want->kind == TY_NUM && got->kind == TY_INT) {
+    Node *w = node_new(A(s), N_WIDEN, e->line, e->col, e->file);
+    w->a = e;
+    w->type = want;
+    return w;
+  }
+  return e;
+}
+
 static void check_assign_type(Sema *s, Node *where, Type *want, Type *got) {
   if (!type_compatible(want, got)) {
     char *w = type_to_string(A(s), want);
@@ -751,6 +771,7 @@ static void sema_decl(Sema *s, Node *n) { /* N_LET / N_FIX */
   Type *it = sema_expr(s, n->a);
   if (ann) {
     check_assign_type(s, n, ann, it);
+    n->a = widen_num(s, n->a, it, ann);
     if (ann->kind == TY_NIL) serr(s, n, "invalid type annotation");
   } else {
     if (it->kind == TY_NIL) {
@@ -804,7 +825,10 @@ static void sema_set(Sema *s, Node *n) {
       if (b->kind == SYM_MODULE) { serr(s, lv, "cannot assign to module '%s'", lv->name); return; }
       if (b->is_fix) { serr(s, lv, "'%s' is declared with 'fix' and cannot be changed", lv->name); return; }
       sema_expr(s, lv);
-      if (b->ty) check_assign_type(s, n, b->ty, vt);
+      if (b->ty) {
+        check_assign_type(s, n, b->ty, vt);
+        n->b = widen_num(s, n->b, vt, b->ty);
+      }
       return;
     }
     case N_INDEX: {
@@ -814,11 +838,17 @@ static void sema_set(Sema *s, Node *n) {
       if (ot->kind == TY_TEXT) { serr(s, lv, "Text is immutable; use Strings.slice"); return; }
       if (ot->kind == TY_LIST) {
         if (it->kind != TY_INT) serr(s, lv->b, "list index must be Int");
-        if (ot->arg0) check_assign_type(s, n, ot->arg0, vt);
+        if (ot->arg0) {
+          check_assign_type(s, n, ot->arg0, vt);
+          n->b = widen_num(s, n->b, vt, ot->arg0);
+        }
         return;
       }
       if (ot->kind == TY_MAP) {
-        if (ot->arg1) check_assign_type(s, n, ot->arg1, vt);
+        if (ot->arg1) {
+          check_assign_type(s, n, ot->arg1, vt);
+          n->b = widen_num(s, n->b, vt, ot->arg1);
+        }
         return;
       }
       serr(s, lv, "type %s cannot be indexed", type_to_string(a, ot));
@@ -831,7 +861,10 @@ static void sema_set(Sema *s, Node *n) {
         RecordDef *rec = ot->rec;
         for (int i = 0; i < rec->nfields; i++)
           if (strcmp(rec->field_names[i], lv->name) == 0) {
-            if (rec->field_types) check_assign_type(s, n, rec->field_types[i], vt);
+            if (rec->field_types) {
+              check_assign_type(s, n, rec->field_types[i], vt);
+              n->b = widen_num(s, n->b, vt, rec->field_types[i]);
+            }
             return;
           }
         serr(s, lv, "type '%s' has no field '%s'", rec->name, lv->name);
@@ -940,7 +973,10 @@ static void sema_stmt(Sema *s, Node *n) {
         Type *t = sema_expr(s, n->a);
         if (fc->ret->kind == TY_VOID)
           serr(s, n, "cannot return a value from a Void function");
-        else check_assign_type(s, n, fc->ret, t);
+        else {
+          check_assign_type(s, n, fc->ret, t);
+          n->a = widen_num(s, n->a, t, fc->ret);
+        }
       } else {
         if (fc->ret->kind != TY_VOID)
           serr(s, n, "function must return a %s value", type_to_string(a, fc->ret));

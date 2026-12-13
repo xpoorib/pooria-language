@@ -255,6 +255,10 @@ static void emit_expr(Codegen *cg, Node *e) {
       emit(cg, op, 0, 0, 0, e->line);
       break;
     }
+    case N_WIDEN:
+      emit_expr(cg, e->a);
+      emit(cg, OP_TONUM, 0, 0, 0, e->line);
+      break;
     case N_CALL:
       emit_expr(cg, e->a);
       for (int i = 0; i < e->n_items; i++) emit_expr(cg, e->items[i]);
