@@ -547,8 +547,8 @@ which walks the recovered-or-failed parse, reports every error it finds.
 The following are deliberately out of scope for 0.1 and must not be claimed
 as working: `finally` blocks, nullable types (`T?`), generics beyond the
 built-in `List`/`Map`, operator overloading, methods on records, `import`
-renaming, a package manager, `por fmt`, `por test`, the debugger and the
-language server. See `ROADMAP.md`.
+renaming, `por fmt`, `por test`, the debugger and a standalone language
+server (`por lsp`). See `ROADMAP.md`.
 
 ---
 
