@@ -26,6 +26,45 @@ jobs:
       - name: Package-manager end-to-end (mock registry, no network)
         run: bash tests/package.sh
 
+  clang:
+    name: build + test (Ubuntu, Clang)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (Clang)
+        run: make CC=clang
+
+      # includes fuzz-smoke (built with Clang here)
+      - name: Tests (incl. fuzz smoke)
+        run: make CC=clang test
+
+  fuzz:
+    name: libFuzzer smoke (Clang, ASan/UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # builds every target with -fsanitize=fuzzer,address,undefined and
+      # runs a bounded number of iterations against the seed corpus;
+      # any crash/hang/OOM fails the job (artifacts land in fuzz/crashes/)
+      - name: Build and run all seven targets
+        run: bash fuzz/libfuzzer.sh 20000
+
+  macos:
+    name: build + test (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: make
+
+      # includes fuzz-smoke (the harness skips `timeout` on stock macOS;
+      # the driver's per-input alarm still bounds hangs)
+      - name: Tests (incl. fuzz smoke)
+        run: make test
+
   asan:
     name: ASan/UBSan + leak detection (Ubuntu)
     runs-on: ubuntu-latest

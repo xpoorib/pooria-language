@@ -28,8 +28,14 @@ run_target() {
   t="$1"
   dir="$2"
   log="fuzz/.log.$t"
-  if timeout "$TIMEOUT_S" "$BIN" "$t" --seed "$SEED" --iters "$ITERS" \
-       --corpus "$dir" >/dev/null 2>"$log"; then
+  # `timeout` is not available on stock macOS; the driver's per-input
+  # alarm(2) still turns hangs into failures there
+  if command -v timeout >/dev/null 2>&1; then
+    set -- timeout "$TIMEOUT_S" "$BIN" "$t" --seed "$SEED" --iters "$ITERS" --corpus "$dir"
+  else
+    set -- "$BIN" "$t" --seed "$SEED" --iters "$ITERS" --corpus "$dir"
+  fi
+  if "$@" >/dev/null 2>"$log"; then
     echo "fuzz-smoke $t: ok ($ITERS iters, seed $SEED)"
   else
     rc=$?
