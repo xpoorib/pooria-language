@@ -1,0 +1,214 @@
+# POORIA Engineering Audit — Phase 1
+
+Date: 2026-12-13 · Branch: `arena/e7904d41-pooria-language` · Toolchain: gcc 12.2.0,
+GNU make, Node 22 (extension only).
+
+## 1. Methodology
+
+Sanitizer-first, evidence-based. Every finding below was reproduced on the real
+`por` binary before any fix was written; nothing is inferred from reading alone.
+
+1. **ASan/UBSan build** of `por` + `tests/unit`
+   (`-fsanitize=address,undefined -fno-omit-frame-pointer`, LSan leak detection on).
+2. **Unit suite** (165 checks) and **integration suite** under the sanitizer build —
+   LeakSanitizer exit codes and stack traces identify every leaked allocation with
+   its owning function.
+3. **CLI repros**: `por run` / `por check` / `por build` / `por dis` on targeted
+   inputs, plus error paths (unterminated string, bad numeric literal, 4 KiB of
+   `/dev/urandom` as source, missing modules, duplicate declarations).
+4. **Fuzz probes**: 12 single/multi-byte mutations of a valid `.pbc` (no crashes;
+   the verifier rejects them), deep-nesting ladders (1k→50k), long chains,
+   nested functions/blocks ladders to locate stack and time thresholds.
+5. **Regression harness**: `make test-asan` (new target) rebuilds everything under
+   ASan+UBSan, runs both suites with `detect_leaks=1`, then restores the normal
+   build. Exit 0 means: no leaks, no invalid memory accesses, no undefined
+   behavior, all checks green.
+
+Evidence commands (all executed):
+
+```
+make test          # normal build
+make test-asan     # full suite under ASan+UBSan+LSan
+```
+
+Post-fix results: `unit: 165 checks, 0 failures` · `integration: 31 passed, 0 failed`
+· `make test-asan` exit **0** (both suites, zero sanitizer reports).
+
+---
+
+## 2. Findings
+
+### F-1 · Every compile leaks its `Source` — **Severity: Medium** · Status: FIXED
+
+- **Component**: `src/compile.c`, `src/source.c`
+- **Repro**: `ASAN_OPTIONS=detect_leaks=1 ./por run hello.por` →
+  `LeakSanitizer: 56 bytes in 3 allocation(s)`; traces:
+  `source_from_string` ← `cs_compile_file` / `cs_compile_string` /
+  `cs_compile_snippet` / `use_hook`.
+- **Root cause**: `source_from_string` heap-allocates `name`, `text` and the
+  struct; `source_free` existed but was never called anywhere in `src/`.
+  Diagnostics (`Diag.file`) and AST nodes (`Node.file`) borrow `src->name`, so
+  the lifetime must extend past diagnostics and the arena.
+- **Solution**: `CompileSession` now owns a `Vec sources`; every creation site
+  registers through `own_source()`. `cs_free` releases them **after**
+  `diags_free` and `arena_free`, so no borrowed pointer outlives its owner.
+- **Test**: `make test-asan` (LSan fails the run on any regression); previously
+  failing integration cases (`data`, `stdlib`, `modules`, `exit-code`,
+  `widening`, `gc-stress`) now exit 0.
+
+### F-2 · Closure capture lists never freed — **Severity: Low** · Status: FIXED
+
+- **Component**: `src/sema.c` (`capture_into`)
+- **Repro**: unit suite under LSan → `192 bytes in … capture_into` (via
+  `test_sema_closures`).
+- **Root cause**: `FuncInfo` is arena-allocated (`funcinfo_new`) but its `caps`
+  array grew with `por_realloc` — a heap pointer inside an arena object that no
+  teardown path knew about.
+- **Solution**: the capture list now grows inside the session arena (copy-grow,
+  same pattern as the parser's token buffers); `arena_free` releases everything.
+- **Test**: `make test-asan` (unit section) — LSan clean.
+
+### F-3 · Parser error exits leak the current token — **Severity: Low** · Status: FIXED
+
+- **Component**: `src/parser.c`, `src/lexer.c`
+- **Repro**: any program with a syntax error under LSan → `2 bytes … scan_raw`
+  (`lex` of an identifier/string) — `advance()` frees the previous token only
+  when the *next* token is fetched; fail-fast aborts leave `p->cur` alive.
+- **Root cause**: no parser teardown; `parse_program`/`parse_expression` returned
+  on panic with a live token.
+- **Solution**: `parser_finish()` releases `p->cur` on every entry-point exit
+  (success and failure), resetting it to `TK_EOF`.
+- **Test**: `make test-asan`.
+
+### F-4 · `use_hook` leaks on failure paths — **Severity: Low** · Status: FIXED
+
+- **Component**: `src/compile.c`
+- **Repro**: `use` of a missing module under LSan → `33 bytes … use_hook`
+  (the `cand` path buffer); any `use` statement → `2 bytes … dir_of`.
+- **Root cause**: (a) the `cannot load module` path freed `resolved` but not
+  `cand`; (b) `dir_of(src->name)` passed into `compile_unit` was never freed.
+- **Solution**: `free(cand)` on the failure path; the `dir_of` result is owned
+  and freed by `use_hook`.
+- **Test**: `make test-asan`.
+
+### F-5 · `.pbc` loader strings never freed — **Severity: Medium** · Status: FIXED
+
+- **Component**: `src/format.c`, `src/bc.c`, `src/bc.h`
+- **Repro**: `por build x.por -o x.pbc && ASAN_OPTIONS=detect_leaks=1 ./por run x.pbc`
+  → `52 bytes in 2 allocations` from `rd_str` ← `pbc_load` (module/proto names);
+  same for `por dis`.
+- **Root cause**: `image_free` releases the *arrays* (`global_names`,
+  `param_names`, `field_names`) and the const pool, but the loader's `rd_str`
+  results are fresh heap strings — while *compiled* images borrow those pointers
+  from the const pool/arena. Two ownership models, one free path.
+- **Solution**: `Image.owned` — a string list the loader appends to at every
+  `rd_str` site (module/proto/record names, global/param/field name tables).
+  `image_free` frees the list; compiled images leave it empty, so no double free.
+- **Test**: `pbc-run` and `pbc-dis` integration cases under `make test-asan`.
+
+### F-6 · Stack overflow on deeply nested input — **Severity: High (crash)** · Status: FIXED
+
+- **Component**: `src/parser.c`, `src/sema.c`
+- **Repro** (ASan build, before fix):
+
+  | input | result |
+  |---|---|
+  | `print(` × 20000 … `)` × 20000 | `AddressSanitizer: stack-overflow` in the parser |
+  | `let x be 1+1+…` × 30000 | `stack-overflow` in `sema_binary`/`sema_expr` |
+  | `while true do` × 15000 … | past ~10000 levels: overflow / unbounded recursion |
+
+  Ladders: expressions parse fine at 15000 and crash at 20000; chains analyze
+  fine at 20000 and crash at 30000 (measured, ASan).
+- **Root cause**: recursive-descent parsing (~7 C frames per expression level,
+  ~10 per block level) and recursive `sema_expr` over left-deep chains — no
+  depth bound anywhere.
+- **Solution**: three guards, each well below the measured crash point and
+  above the measured safe point, failing with a normal diagnostic:
+  - parser expression depth **12000** (`parse_unary` wrapper) →
+    `expression too deeply nested (limit 12000)`;
+  - parser block depth **10000** (`parse_block_until` wrapper) →
+    `blocks nested too deeply (limit 10000)`;
+  - sema expression depth **16000** (`sema_expr` wrapper, reported once) →
+    `expression too deeply nested (limit 16000)`.
+  Documented in spec §9.
+- **Test**: integration `limit-expr-nesting{,-msg}`, `limit-chain{,-msg}`,
+  `limit-block-nesting{,-msg}` — status 1 with the exact message (a crash would
+  exit 134/139 and fail the status assertion).
+
+### F-7 · Lexer position scan made large files O(n²) — **Severity: High (performance)** · Status: FIXED
+
+- **Component**: `src/lexer.c`, `src/lexer.h`
+- **Repro** (before fix): 10000 nested valid functions (~800 KiB) —
+  `por check` spent **~48 s inside the parser alone** (phase timestamps:
+  enter → parsed = 48.3 s; sema 0.02 s; codegen 2.6 s). Growth was quadratic:
+  n=5000 → 14 s, n=10000 → 53 s.
+- **Root cause**: `mk()` called `loc_at()` for **every token**, and `loc_at`
+  rescanned the source **from byte 0** to the token offset — O(offset) per
+  token, O(file × tokens) overall — despite the comment claiming incremental
+  tracking.
+- **Solution**: real incremental counters (`lx->line`, `lx->col`, `lx->loc_pos`);
+  token starts are monotonically increasing, so each byte is scanned at most
+  once — O(file) total. All line/col diagnostics unchanged (unit + integration
+  position tests green).
+- **Test**: same nested-10k input now completes in **< 0.1 s**; full suites green.
+
+### F-8 · `.por` fallback skipped for paths containing `..` — **Severity: Medium** · Status: FIXED
+
+- **Component**: `src/compile.c` (`use_hook`)
+- **Repro** (before fix): `use "../pkg/lib/util".` →
+  `cannot load module "../pkg/lib/util"` although `util.por` exists
+  (the extension probe `!strchr(path, '.')` saw the dots in `..`).
+- **Root cause**: extension detection tested the whole path instead of the
+  basename.
+- **Solution**: decide on the basename after the last `/`.
+- **Test**: integration `import-parent-por-ext` (`use "../pkg/lib/util"` → runs,
+  prints `42`).
+
+### F-9 · No import sandbox — **Severity: Info (deferred by design)** · Status: DOCUMENTED
+
+- **Component**: `src/compile.c` (`use_hook`)
+- **Repro**: `use "../../../../../../tmp/evil2/secret.por".` from a nested
+  directory **loads the file** (2 modules compiled).
+- **Assessment**: quoted relative imports resolve against the importing file's
+  directory with OS-level `..` handling — the same semantics as ES modules and
+  Python relative imports. There is no "project root" concept in 0.1 and
+  relative traversal is legitimate local usage, so **no behavior change now**.
+  **Requirement before Phase 9 (package manager)**: third-party package code
+  must resolve imports inside its own package directory only.
+- **Test**: n/a (behavior recorded here; revisit with the package manager).
+
+---
+
+## 3. Verified OK (evidence, no action needed)
+
+| Area | Evidence |
+|---|---|
+| Bytecode verifier | `image_verify` invoked on compile **and** `.pbc` load (`finish`, `pbc_load`); 12 mutated `.pbc` files → clean rejections, **zero crashes** |
+| VM safety | div/mod by zero, `INT64_MIN / -1`, `__builtin_add_overflow` arithmetic, list/map index bounds, `VM_MAX_FRAMES` — all raise POORIA errors |
+| Malformed sources | unterminated string, `0x.5zz`, 4 KiB random bytes → diagnostics, exit 1, no crash |
+| Duplicate declarations | `let x … let x` → `'x' is already declared in this scope` |
+| GC roots | stack `0..top`, `mod_objs`, `error_val` documented and implemented; const pool is plain image memory, not GC objects (verified at `vm.c` OP_CONST / record paths) |
+| `loading` cycle keys | push/pop balanced around `compile_unit`; freed after pop — no use-after-free (traced) |
+| Line/col diagnostics | unit lexer tests + integration error tests unchanged after the incremental-lexer rewrite |
+
+## 4. Known limitations (deferred, not defects)
+
+1. **Fail-fast parsing** — the first syntax error aborts the file
+   (`parse_program` returns on panic); no error recovery or multi-error
+   reporting yet. Candidate for Phase 2 (core stability).
+2. **REPL session growth** — snippet sources and the compile arena live for the
+   whole REPL session (bounded, per-snippet accumulation). Acceptable for 0.1;
+   revisit with session compaction.
+3. **`-Wformat-truncation` at `-O1`** — five benign `vsnprintf(NULL, 0, …)`
+   sites (`common.c`, `lexer.c`, `parser.c`, `sema.c`, `vm.c`); no effect at
+   the default `-O2` build, no runtime impact.
+4. **Nested-function check cost** — after F-7, a valid 10000-deep nesting checks
+   in <0.1 s; deeper inputs hit the block guard (F-6) instead.
+
+## 5. Deliverables of this phase
+
+- Fixes F-1 … F-8 (code), F-9 (documented policy).
+- `make test-asan` Makefile target — sanitizer CI hook (Phase 11 seed).
+- Regression tests: 7 new integration cases (3 limit pairs + import fallback).
+- This document; spec §9 now records the three nesting limits.
+- Final state: `make test` → 165/0 + 31/0 (0 warnings), `make test-asan` → exit 0.
