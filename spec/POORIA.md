@@ -505,6 +505,14 @@ Memory behavior: values are immutable scalars (`Int`, `Num`, `Bool`, `Nil`)
 or references (`Text`, `List`, `Map`, records, functions, cells, modules,
 errors). There is no manual memory management; cycles are collected.
 
+Implementation limits (0.1): to keep the recursive-descent front end and the
+recursive analyzers off the C stack limit, a program is rejected with a
+diagnostic — not a crash — when it exceeds any of: 12000 levels of
+expression nesting while parsing, 16000 levels of expression nesting during
+type analysis (e.g. very long `a+b+c+...` chains), or 10000 levels of block
+nesting (`if`/`while`/function bodies). Generated code stays far below all
+three; see `docs/ENGINEERING_AUDIT.md` for the measurements behind them.
+
 ---
 
 ## 10. Reserved for future versions (NOT in 0.1)

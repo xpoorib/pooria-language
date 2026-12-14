@@ -45,6 +45,8 @@ typedef struct {
   Vec used_mods;         /* ModuleInfo* imported by this module */
   int next_global;
   int failed;            /* error count at entry */
+  int expr_depth;        /* sema_expr recursion guard (long + chains) */
+  int depth_reported;    /* report the nesting-limit error only once */
 } Sema;
 
 static void sema_block(Sema *s, Node *blk);
@@ -285,8 +287,14 @@ static int capture_into(Sema *s, Binding *b, int depth) {
     if (src_index < 0) return -1;
   }
   if (fi->n_caps == fi->cap_caps) {
-    fi->cap_caps = fi->cap_caps ? fi->cap_caps * 2 : 8;
-    fi->caps = por_realloc(fi->caps, sizeof(Capture) * (size_t)fi->cap_caps);
+    /* FuncInfo lives in the arena — grow its capture list there too, so the
+     * session's arena_free releases everything (no stray heap pointers). */
+    int newcap = fi->cap_caps ? fi->cap_caps * 2 : 8;
+    Capture *q = arena_alloc(A(s), sizeof(Capture) * (size_t)newcap);
+    if (fi->caps)
+      memcpy(q, fi->caps, sizeof(Capture) * (size_t)fi->n_caps);
+    fi->caps = q;
+    fi->cap_caps = newcap;
   }
   Capture *c = &fi->caps[fi->n_caps++];
   c->is_upval = src_is_upval;
@@ -535,7 +543,11 @@ static Type *sema_ident(Sema *s, Node *e) {
   return type_poison(a);
 }
 
-static Type *sema_expr(Sema *s, Node *e) {
+/* Left-deep chains (`1+1+...`) recurse once per term in sema/codegen;
+ * measured (ASan): crash at ~30000, safe at 20000. Reject before that. */
+#define POR_MAX_SEMA_DEPTH 16000
+
+static Type *sema_expr_inner(Sema *s, Node *e) {
   if (!e) return type_any(A(s));
   Arena *a = A(s);
   Type *t;
@@ -745,6 +757,20 @@ void sema_function(Sema *s, Node *n) {
 
 /* Int -> Num widening: wrap the analyzed expression in an explicit runtime
  * conversion so Num-typed slots actually hold Num values. */
+static Type *sema_expr(Sema *s, Node *e) {
+  if (++s->expr_depth > POR_MAX_SEMA_DEPTH) {
+    if (!s->depth_reported) { /* sibling leaves at the boundary re-enter */
+      serr(s, e, "expression too deeply nested (limit %d)", POR_MAX_SEMA_DEPTH);
+      s->depth_reported = 1;
+    }
+    s->expr_depth--;
+    return type_poison(A(s));
+  }
+  Type *t = sema_expr_inner(s, e);
+  s->expr_depth--;
+  return t;
+}
+
 static Node *widen_num(Sema *s, Node *e, Type *got, Type *want) {
   if (!e || !want || !got) return e;
   if (want->kind == TY_NUM && got->kind == TY_INT) {

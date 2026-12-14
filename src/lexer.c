@@ -48,18 +48,29 @@ void lexer_init(Lexer *lx, const Source *src, DiagList *errs) {
   lx->src = src;
   lx->pos = 0;
   lx->errs = errs;
+  lx->line = 1;
+  lx->col = 1;
+  lx->loc_pos = 0;
   lx->has_peek = 0;
   memset(&lx->peek, 0, sizeof lx->peek);
 }
 
-/* Position tracking is incremental: we walk the source once. */
+/* Position tracking is incremental: token starts are monotonically
+ * increasing, so the counters advance from loc_pos and each source byte is
+ * scanned at most once (O(file) total instead of O(offset) per token). */
 static void loc_at(Lexer *lx, size_t off, int *line, int *col) {
-  int ln = 1, cl = 1;
-  const char *t = lx->src->text;
-  for (size_t i = 0; i < off && i < lx->src->len; i++) {
-    if (t[i] == '\n') { ln++; cl = 1; } else cl++;
+  if (off < lx->loc_pos) { /* defensive: restart if ever called backwards */
+    lx->loc_pos = 0;
+    lx->line = 1;
+    lx->col = 1;
   }
-  *line = ln; *col = cl;
+  const char *t = lx->src->text;
+  size_t end = off < lx->src->len ? off : lx->src->len;
+  for (size_t i = lx->loc_pos; i < end; i++) {
+    if (t[i] == '\n') { lx->line++; lx->col = 1; } else lx->col++;
+  }
+  lx->loc_pos = end;
+  *line = lx->line; *col = lx->col;
 }
 
 static Token mk(Lexer *lx, TokenKind k, size_t start) {

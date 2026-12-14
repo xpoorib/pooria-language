@@ -103,6 +103,10 @@ typedef struct {
   ModuleDef *modules; int n_modules;
   int entry_module;
   int entry_proto;
+  /* Strings heap-allocated by the .pbc loader (module/proto/record names,
+   * global/param/field name tables). Compiled images leave this empty:
+   * their names live in the const pool or the compile-session arena. */
+  Vec owned;
 } Image;
 
 void image_init(Image *im);

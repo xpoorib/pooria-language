@@ -18,6 +18,8 @@ typedef struct CompileSession {
   Image img;
   Vec modules;        /* ModuleInfo* in registration (init) order */
   Vec loading;        /* char* keys currently being compiled (cycles) */
+  Vec sources;        /* Source* owned by this session (freed in cs_free);
+                         diagnostics and AST nodes reference source names */
   int entry_module;   /* index of the main module (-1 yet) */
   int next_global;    /* REPL: next free global slot of the main module */
   char *from_dir;     /* directory for resolving relative imports */

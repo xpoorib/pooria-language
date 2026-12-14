@@ -260,5 +260,34 @@ print(total).
 EOF
 check "gc-stress" 0 "10000" $POR run "$TMP/gc.por"
 
+# --- resource limits: deep input fails with a diagnostic, not a crash ----
+{ i=0; while [ $i -lt 12001 ]; do printf 'print('; i=$((i+1)); done
+  printf '1'
+  i=0; while [ $i -lt 12001 ]; do printf ')'; i=$((i+1)); done
+  printf '.\n'; } > "$TMP/deepexpr.por"
+check "limit-expr-nesting" 1 "(ignore)" $POR check "$TMP/deepexpr.por"
+cp "$TMP/err" "$TMP/last.err"
+check "limit-expr-nesting-msg" 0 "1" grep -c "expression too deeply nested" "$TMP/last.err"
+
+{ printf 'let x be '; i=1
+  while [ $i -le 16001 ]; do if [ $i -gt 1 ]; then printf '+'; fi; printf '1'; i=$((i+1)); done
+  printf '.\n'; } > "$TMP/deepchain.por"
+check "limit-chain" 1 "(ignore)" $POR check "$TMP/deepchain.por"
+cp "$TMP/err" "$TMP/last.err"
+check "limit-chain-msg" 0 "1" grep -c "expression too deeply nested" "$TMP/last.err"
+
+{ i=0; while [ $i -lt 10001 ]; do printf 'while true do\n'; i=$((i+1)); done
+  printf 'print(1).\n'
+  i=0; while [ $i -lt 10001 ]; do printf 'end\n'; i=$((i+1)); done; } > "$TMP/deepblock.por"
+check "limit-block-nesting" 1 "(ignore)" $POR check "$TMP/deepblock.por"
+cp "$TMP/err" "$TMP/last.err"
+check "limit-block-nesting-msg" 0 "1" grep -c "nested too deeply" "$TMP/last.err"
+
+# --- import paths: ../ segments must not disable the .por fallback ------
+mkdir -p "$TMP/pkg/lib" "$TMP/imp"
+printf 'function twice(n as Int) as Int\n  return n * 2.\nend\n' > "$TMP/pkg/lib/util.por"
+printf 'use "../pkg/lib/util".\nprint(util.twice(21)).\n' > "$TMP/imp/main.por"
+check "import-parent-por-ext" 0 "42" $POR run "$TMP/imp/main.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

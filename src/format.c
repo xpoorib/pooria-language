@@ -225,14 +225,14 @@ Image *pbc_load(const uint8_t *data, size_t len, char **err) {
   im->records = por_calloc(n ? n : 1, sizeof(RecordDef));
   for (uint32_t i = 0; i < n && !r.bad; i++) {
     RecordDef *rec = &im->records[i];
-    rec->name = rd_str(&r);
+    rec->name = rd_str(&r); vec_push(&im->owned, rec->name);
     uint8_t nf = rd_u8(&r);
     rec->nfields = nf;
     rec->field_names = por_calloc(nf ? nf : 1, sizeof(char *));
     rec->field_len = por_calloc(nf ? nf : 1, sizeof(int));
     rec->field_types = NULL; /* runtime does not need them */
     for (int j = 0; j < nf && !r.bad; j++) {
-      rec->field_names[j] = rd_str(&r);
+      rec->field_names[j] = rd_str(&r); vec_push(&im->owned, rec->field_names[j]);
       rec->field_len[j] = rec->field_names[j] ? (int)strlen(rec->field_names[j]) : 0;
     }
     rec->global_idx = (int)i;
@@ -244,7 +244,7 @@ Image *pbc_load(const uint8_t *data, size_t len, char **err) {
   im->protos = por_calloc(n ? n : 1, sizeof(Proto));
   for (uint32_t i = 0; i < n && !r.bad; i++) {
     Proto *pr = &im->protos[i];
-    pr->name = rd_str(&r);
+    pr->name = rd_str(&r); vec_push(&im->owned, pr->name);
     pr->arity = rd_u8(&r);
     pr->n_upvals = rd_u8(&r);
     pr->max_locals = rd_u16(&r);
@@ -265,7 +265,10 @@ Image *pbc_load(const uint8_t *data, size_t len, char **err) {
     uint8_t np = rd_u8(&r);
     pr->nparams = np;
     pr->param_names = por_calloc(np ? np : 1, sizeof(char *));
-    for (int j = 0; j < np && !r.bad; j++) pr->param_names[j] = rd_str(&r);
+    for (int j = 0; j < np && !r.bad; j++) {
+      pr->param_names[j] = rd_str(&r);
+      vec_push(&im->owned, pr->param_names[j]);
+    }
   }
 
   n = rd_u32(&r);
@@ -274,12 +277,15 @@ Image *pbc_load(const uint8_t *data, size_t len, char **err) {
   im->modules = por_calloc(n ? n : 1, sizeof(ModuleDef));
   for (uint32_t i = 0; i < n && !r.bad; i++) {
     ModuleDef *m = &im->modules[i];
-    m->name = rd_str(&r);
+    m->name = rd_str(&r); vec_push(&im->owned, m->name);
     m->init_proto = rd_u16(&r);
     uint16_t ng = rd_u16(&r);
     m->n_globals = ng;
     m->global_names = por_calloc(ng ? ng : 1, sizeof(char *));
-    for (int j = 0; j < ng && !r.bad; j++) m->global_names[j] = rd_str(&r);
+    for (int j = 0; j < ng && !r.bad; j++) {
+      m->global_names[j] = rd_str(&r);
+      vec_push(&im->owned, m->global_names[j]);
+    }
   }
   im->entry_module = rd_u16(&r);
   im->entry_proto = rd_u16(&r);
