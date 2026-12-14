@@ -7,6 +7,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "portable.h"
+
 int fs_exists(const char *path) {
   struct stat st;
   return path && stat(path, &st) == 0;

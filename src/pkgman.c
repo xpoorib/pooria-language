@@ -12,6 +12,7 @@
 
 #include "common.h"
 #include "fs.h"
+#include "portable.h"
 #include "resolver.h"
 #include "semver.h"
 #include "sha256.h"

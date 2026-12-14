@@ -6,8 +6,12 @@
 #include <stdio.h>
 #include <errno.h>
 #include <unistd.h>
+#ifndef _WIN32
 #include <sys/wait.h>
+#endif
 #include <sys/stat.h>
+
+#include "portable.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -107,12 +111,36 @@ static int run_curl(char *const argv[], const HttpOpts *opts,
   char maxbuf[24];
   snprintf(maxbuf, sizeof maxbuf, "%ld", http_max(opts));
 
+  /* assemble the curl argv once; both platforms spawn it directly
+   * (never through a shell) */
+  char *cargv[24];
+  int c = 0;
+  cargv[c++] = (char *)"curl";
+  cargv[c++] = (char *)"--fail";
+  cargv[c++] = (char *)"--silent";
+  cargv[c++] = (char *)"--show-error";
+  cargv[c++] = (char *)"--location";
+  cargv[c++] = (char *)"--max-time";
+  cargv[c++] = tbuf;
+  cargv[c++] = (char *)"--connect-timeout";
+  cargv[c++] = tbuf;
+  cargv[c++] = (char *)"--max-filesize";
+  cargv[c++] = maxbuf;
+  for (int k = 0; argv[k]; k++) cargv[c++] = argv[k];
+  cargv[c] = NULL;
+
 #ifdef _WIN32
-  /* Windows: no fork; build a quoted command line for _spawnvp (no shell
-   * metacharacter interpretation by cmd.exe since we use _spawnvp). */
-  (void)tbuf;
-  (void)maxbuf;
-  if (err && errsz) snprintf(err, errsz, "curl on Windows requires manual testing");
+  /* Windows: no fork. _spawnvp runs the vector directly (no cmd.exe,
+   * no metacharacter interpretation). stderr passes through to the
+   * console; the exit code carries the outcome. */
+  intptr_t r = _spawnvp(_P_WAIT, "curl", (const char *const *)cargv);
+  if (r < 0) {
+    if (err && errsz)
+      snprintf(err, errsz, "curl is required for http(s) URLs but was not found in PATH");
+    return -1;
+  }
+  if (r == 0) return 0;
+  if (err && errsz) snprintf(err, errsz, "download failed (curl exit %d)", (int)r);
   return -1;
 #else
   int errpipe[2];
@@ -131,22 +159,6 @@ static int run_curl(char *const argv[], const HttpOpts *opts,
     close(errpipe[0]);
     dup2(errpipe[1], 2);
     close(errpipe[1]);
-    /* assemble the real argv here (child) */
-    char *cargv[24];
-    int c = 0;
-    cargv[c++] = (char *)"curl";
-    cargv[c++] = (char *)"--fail";
-    cargv[c++] = (char *)"--silent";
-    cargv[c++] = (char *)"--show-error";
-    cargv[c++] = (char *)"--location";
-    cargv[c++] = (char *)"--max-time";
-    cargv[c++] = tbuf;
-    cargv[c++] = (char *)"--connect-timeout";
-    cargv[c++] = tbuf;
-    cargv[c++] = (char *)"--max-filesize";
-    cargv[c++] = maxbuf;
-    for (int k = 0; argv[k]; k++) cargv[c++] = argv[k];
-    cargv[c] = NULL;
     execvp("curl", cargv);
     dprintf(errpipe[1], "curl not found in PATH\n");
     _exit(127);
@@ -255,19 +267,25 @@ int http_fetch(const char *url, const char *dest_path,
 int http_fetch_mem(const char *url, uint8_t **out, size_t *out_len,
                    const HttpOpts *opts, char *err, size_t errsz) {
   const char *tmpdir = getenv("TMPDIR");
+  if (!tmpdir || !*tmpdir) tmpdir = getenv("TEMP");
+  if (!tmpdir || !*tmpdir) tmpdir = getenv("TMP");
   if (!tmpdir || !*tmpdir) tmpdir = "/tmp";
+  /* portable replacement for mkstemp: C11 exclusive create ("x"), retried
+   * on collision. The file is handed to http_fetch, which overwrites it. */
+  static unsigned dl_seq;
   char tmpl[512];
-  snprintf(tmpl, sizeof tmpl, "%s/pooria-dl-%d-XXXXXX", tmpdir, (int)por_getpid());
-#ifdef _WIN32
-  if (err && errsz) snprintf(err, errsz, "http_fetch_mem not supported on Windows yet");
-  return -1;
-#else
-  int fd = mkstemp(tmpl);
-  if (fd < 0) {
+  FILE *tf = NULL;
+  for (int t = 0; t < 100 && !tf; t++) {
+    snprintf(tmpl, sizeof tmpl, "%s/pooria-dl-%d-%u", tmpdir,
+             (int)por_getpid(), dl_seq++);
+    tf = fopen(tmpl, "wbx");
+    if (!tf && errno != EEXIST) break;
+  }
+  if (!tf) {
     if (err && errsz) snprintf(err, errsz, "cannot create temp file");
     return -1;
   }
-  close(fd);
+  fclose(tf);
   int rc = http_fetch(url, tmpl, opts, err, errsz);
   if (rc != 0) {
     fs_remove_file(tmpl);
@@ -288,5 +306,4 @@ int http_fetch_mem(const char *url, uint8_t **out, size_t *out_len,
   *out = (uint8_t *)data;
   if (out_len) *out_len = len;
   return 0;
-#endif
 }
