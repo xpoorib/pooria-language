@@ -266,20 +266,28 @@ int http_fetch(const char *url, const char *dest_path,
 
 int http_fetch_mem(const char *url, uint8_t **out, size_t *out_len,
                    const HttpOpts *opts, char *err, size_t errsz) {
-  const char *tmpdir = getenv("TMPDIR");
-  if (!tmpdir || !*tmpdir) tmpdir = getenv("TEMP");
-  if (!tmpdir || !*tmpdir) tmpdir = getenv("TMP");
-  if (!tmpdir || !*tmpdir) tmpdir = "/tmp";
+  /* candidate roots, in order; the first that can actually create a file
+   * wins (MSYS2 may export a POSIX TMPDIR the native CRT cannot use) */
+  const char *roots[5];
+  int nroots = 0;
+  const char *e;
+  if ((e = getenv("TMPDIR")) && *e) roots[nroots++] = e;
+  if ((e = getenv("TEMP")) && *e) roots[nroots++] = e;
+  if ((e = getenv("TMP")) && *e) roots[nroots++] = e;
+  roots[nroots++] = ".";
+  roots[nroots++] = "/tmp";
   /* portable replacement for mkstemp: C11 exclusive create ("x"), retried
    * on collision. The file is handed to http_fetch, which overwrites it. */
   static unsigned dl_seq;
   char tmpl[512];
   FILE *tf = NULL;
-  for (int t = 0; t < 100 && !tf; t++) {
-    snprintf(tmpl, sizeof tmpl, "%s/pooria-dl-%d-%u", tmpdir,
-             (int)por_getpid(), dl_seq++);
-    tf = fopen(tmpl, "wbx");
-    if (!tf && errno != EEXIST) break;
+  for (int r = 0; r < nroots && !tf; r++) {
+    for (int t = 0; t < 100 && !tf; t++) {
+      snprintf(tmpl, sizeof tmpl, "%s/pooria-dl-%d-%u", roots[r],
+               (int)por_getpid(), dl_seq++);
+      tf = fopen(tmpl, "wbx");
+      if (!tf && errno != EEXIST) break; /* root unusable -> next root */
+    }
   }
   if (!tf) {
     if (err && errsz) snprintf(err, errsz, "cannot create temp file");

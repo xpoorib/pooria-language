@@ -10,8 +10,13 @@ POR=./por
 PYTHON=${PYTHON:-python3}
 command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 TMP=$(mktemp -d)
+# one path form everywhere: m-form on MSYS2 (native por.exe does not
+# convert env values or text embedded in generated .por sources),
+# unchanged on Linux
+if command -v cygpath >/dev/null 2>&1; then
+  TMP="$(cygpath -m "$TMP")"
+fi
 trap 'rm -rf "$TMP"' EXIT
-TMPM="$(cygpath -m "$TMP" 2>/dev/null || printf '%s' "$TMP")"
 pass=0
 fail=0
 
@@ -397,19 +402,19 @@ check "stdlib-edges" 0 "$(printf '\nhello\n\n-1\n0\nabc\n0\n1\na|b|c\n[a, b, c]\
 # --- unresolved `split` name, so `use Files.` failed for every program) --
 cat > "$TMP/files.por" <<EOF
 use Files.
-Files.write("$TMPM/f.txt", "a\nb\nc").
-print(Files.exists("$TMPM/f.txt")).
-print(Files.read_lines("$TMPM/f.txt")).
-print(Files.is_file("$TMPM/f.txt")).
-print(Files.is_dir("$TMPM")).
-Files.append("$TMPM/f.txt", "\nd").
-print(len(Files.read_lines("$TMPM/f.txt"))).
-Files.mkdir("$TMPM/newdir").
-print(Files.is_dir("$TMPM/newdir")).
-Files.remove("$TMPM/f.txt").
-print(Files.exists("$TMPM/f.txt")).
+Files.write("$TMP/f.txt", "a\nb\nc").
+print(Files.exists("$TMP/f.txt")).
+print(Files.read_lines("$TMP/f.txt")).
+print(Files.is_file("$TMP/f.txt")).
+print(Files.is_dir("$TMP")).
+Files.append("$TMP/f.txt", "\nd").
+print(len(Files.read_lines("$TMP/f.txt"))).
+Files.mkdir("$TMP/newdir").
+print(Files.is_dir("$TMP/newdir")).
+Files.remove("$TMP/f.txt").
+print(Files.exists("$TMP/f.txt")).
 attempt
-  let t be Files.read("$TMPM/missing.txt").
+  let t be Files.read("$TMP/missing.txt").
 rescue e as Error
   print("caught-io").
 end

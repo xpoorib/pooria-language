@@ -42,16 +42,26 @@ static int failures = 0, checks = 0;
  * TMPDIR/TEMP/TMP so native Windows builds and the MSYS2 shell agree on
  * one location. */
 static char *mktmp(const char *tag) {
-  const char *root = getenv("TMPDIR");
-  if (!root || !*root) root = getenv("TEMP");
-  if (!root || !*root) root = getenv("TMP");
-  if (!root || !*root) root = "/tmp";
+  /* candidate roots, in order; the first one that can actually create a
+   * directory wins (MSYS2 may export a POSIX TMPDIR the native CRT
+   * cannot use, so usability — not just presence — decides) */
+  const char *roots[4];
+  int nroots = 0;
+  const char *e;
+  if ((e = getenv("TMPDIR")) && *e) roots[nroots++] = e;
+  if ((e = getenv("TEMP")) && *e) roots[nroots++] = e;
+  if ((e = getenv("TMP")) && *e) roots[nroots++] = e;
+  roots[nroots++] = "/tmp";
   static unsigned seq;
   char tmpl[512];
-  for (int t = 0; t < 1000; t++) {
-    snprintf(tmpl, sizeof tmpl, "%s/por-%s-%u", root, tag, seq++);
-    if (mkdir(tmpl, 0700) == 0) return por_strdup(tmpl);
-    if (errno != EEXIST) break;
+  for (int r = 0; r < nroots; r++) {
+    int usable = 1;
+    for (int t = 0; t < 1000; t++) {
+      snprintf(tmpl, sizeof tmpl, "%s/por-%s-%u", roots[r], tag, seq++);
+      if (mkdir(tmpl, 0700) == 0) return por_strdup(tmpl);
+      if (errno != EEXIST) { usable = 0; break; }
+    }
+    (void)usable;
   }
   perror("mktmp");
   exit(2);

@@ -56,5 +56,15 @@ jobs:
       - name: Build
         run: make PYTHON=python
 
-      - name: Unit + integration + package tests
-        run: make test PYTHON=python
+      # split per suite so a Windows-only failure names itself
+      - name: Language unit tests
+        run: ./tests/unit
+
+      - name: Package unit tests
+        run: ./tests/pkg
+
+      - name: Integration tests
+        run: bash tests/integration.sh
+
+      - name: Package-manager E2E tests
+        run: bash tests/package.sh
