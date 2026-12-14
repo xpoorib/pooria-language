@@ -11,7 +11,7 @@ make test-asan    # same suites under Address/UB sanitizers (slower)
 ```
 
 Current counts (update this line when tests are added):
-**197 language unit + 149 package unit; 34 integration + 69 package E2E.**
+**226 language unit + 149 package unit; 36 integration + 69 package E2E.**
 
 ## Ground rules
 

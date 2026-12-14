@@ -9,8 +9,10 @@ demonstrated**; tooling not shipped is listed as planned, not present.
 ### Stage 1 — C implementation (current: DONE)
 The language, compiler and VM exist, written in C11:
 front end → IR → bytecode → verifier → `.pbc` → VM, plus standard library,
-CLI and REPL. `make test` runs 197 language unit checks, 149 package unit
-checks, 34 integration tests and 69 package-manager E2E tests.
+CLI and REPL. `make test` runs 226 language unit checks, 149 package unit
+checks, 36 integration tests and 69 package-manager E2E tests.
+`make bench` runs the reproducible micro-benchmark harness
+(`bench/README.md`) — the measurement base for any future performance work.
 This is the bootstrap seed: everything later stages need is expressible
 against this reference implementation.
 

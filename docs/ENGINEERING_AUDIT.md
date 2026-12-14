@@ -253,3 +253,39 @@ Baseline re-verified before any change: `make` 0 warnings; `make test`
 `make test` → **197 unit + 149 package unit + 34 integration + 69 package
 E2E**, 0 failures, 0 warnings; `make test-asan` → exit 0.
 Limitation 4.1 (fail-fast parsing) is **resolved** by P-1 above.
+
+
+---
+
+# Phase 3 addendum (2026-12-14): type-system conformance, stdlib audit, benchmarks
+
+Baseline before changes: 197/149/34/69 green, 0 warnings.
+
+## A. Findings and fixes
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| T-1 | High (correctness) | `type_compatible` accepted `Nil` into **every** type, violating spec §5.3 rule 2 ("nil flows only into Any"): `let x as Text be nil.` type-checked (the VM later raised a runtime fault, so no memory-safety hole — but static typing failed its job) | **Fixed** in `src/type.c`; spec rule 2 reworded; 29 new unit checks (full §5.3 compatibility matrix + nil-annotation table cases) |
+| S-1 | High (stdlib) | `lib/Files.por` called bare `split` instead of `Strings.split` — `use Files.` failed to compile for **every** program; no test exercised the Files module | **Fixed**; new `files-roundtrip` integration test (write/read/append/exists/is_file/is_dir/list/mkdir/remove + catchable `io` error) |
+| S-2 | High (DoS) | `Strings.count(t, "")` looped forever (`find("")` returns 0 and the empty needle never advanced `pos`) — any program with user-supplied needles could hang | **Fixed** (empty needle counts 0, documented); covered by `stdlib-edges` |
+| D-4 | Doc | README claimed spec includes the "stdlib surface"; spec had no standard-library section | **Fixed** — new **spec §12** documents all six modules with audited edge semantics (slice clamping, find -1/0, non-overlapping count, sort in place, repeat guards, `io`/`fault` error model, monotonic clock, date map keys) |
+| P-4 | Missing | No benchmark harness (master prompt item 11; deferred three times) | **Fixed** — `bench/` (7 programs + deterministic 2000-function compile target), `bench/run.sh` (median/min of 7 runs after warmup, µs), `make bench`, methodology + honesty rules in `bench/README.md` |
+
+Also verified by probing (no defects found): `str_slice` clamping,
+`str_find`/`str_replace`/`str_split` empty-pattern handling, `str_repeat`
+size guards, `list_insert`/`list_remove_at` bounds faults (all catchable),
+`Math.sign/clamp/floor/log`, `Time.clock` monotonicity.
+
+## B. Still deferred
+
+Unchanged from the Phase 2 list: REPL session growth, `-Wformat-truncation`
+at `-O1`, bare-name package import policy (documented), tooling stubs
+(`fmt`/`test`/`lsp`/`dbg`), linter, debugger, Windows CI, and a
+cross-language benchmark harness (explicitly out of scope per
+`bench/README.md` honesty rules).
+
+## C. Final state of this addendum
+
+`make test` → **226 unit + 149 package unit + 36 integration + 69 package
+E2E**, 0 failures, 0 warnings; `make test-asan` → exit 0;
+`make bench` → 9 cases, baseline recorded in this PR.
