@@ -1,6 +1,8 @@
 # POORIA — Final Engineering Audit
 
 **Status:** authoritative consolidated audit · **Date:** 2026-12-14 ·
+**Updated:** PR #12 (Phase 3 runtime audit + fuzzing + CI) — current
+numbers live in `docs/STATUS.md`; this file is the findings register ·
 **Method:** fresh inspection of source, spec, docs, tests and CI at
 `443f39d` (post Phase 1–2), cross-checked against the executed evidence
 in `docs/ENGINEERING_AUDIT.md` (historical sections F-1..F-9, P/T/S/D/W
@@ -44,15 +46,15 @@ source → lexer (327) → parser (816, error recovery ≤10 errors)
 | Component | Status | Evidence |
 |---|---|---|
 | Lexer/parser/AST | **implemented** | unit battery; multi-error recovery (spec §9); examples gate |
-| Semantic analysis | **implemented** | 425 unit checks; hoisting (PR #9); 51-probe type battery (Phase 2) |
-| Type system | **implemented, spec-aligned** | §5 matrix probed; T-1 soundness caveat → `DESIGN-generics.md` (owner decision pending) |
+| Semantic analysis | **implemented** | 453 unit checks; hoisting (PR #9); 51-probe type battery (Phase 2); T-1 literal join (PR #11) |
+| Type system | **implemented, spec-aligned** | §5 matrix probed; **T-1 resolved** (literal element join, spec §5.2) — rule-2 `Any` edge documented as bounded (`DESIGN-generics.md`) |
 | Bytecode + verifier | **implemented** | pbc round-trip + negative battery (bad magic/version/length/checksum/truncation) |
 | VM + runtime errors | **implemented** | overflow/div-zero/stack-limit/bounds faults verified (spec §9) |
-| GC | **implemented** | mark-sweep, roots documented in `gc.c`; ASan+leak detection green; gc-stress integration test |
+| GC | **implemented, repaired (PR #12)** | audit found the mark walk freed **nothing** (G-1: any root marked every object via the global `->next` chain) — fixed with iterative gray-stack marking + exact size accounting; 30M-alloc long-run probe + ASan green |
 | Stdlib (6 modules) | **implemented** | Math/Strings/Collections/IO/Files/Time embedded from `lib/*.por`; spec §12 edge semantics tested |
 | Modules/imports | **implemented** | qualified access, cycle detection, dependency-first init, quoted-path imports |
 | Package manager | **implemented** | 149 unit + 69 E2E checks; security doc; local+remote registry support |
-| CLI | **partial** | run/build/check/dis/repl/version + 10 pkg commands ✅; `fmt`/`test` honest stubs (exit 2); **`lint`/`doc`/`clean` not dispatched** (fall through to file-arg → confusing "cannot read" error) |
+| CLI | **partial (honest)** | run/build/check/dis/repl/version + 10 pkg commands ✅; **all** of `fmt`/`lint`/`test`/`doc`/`clean`/`lsp`/`dbg` are verified exit-2 stubs (`lint`/`doc`/`clean` misleading fall-through fixed in PR #11); real implementations = Phase 5 |
 | REPL | **implemented** | multiline, recovery, bounded growth; history/readline absent (documented) |
 | VS Code extension | **implemented** | 89 tests + CI; no debugger integration |
 | LSP standalone (`por lsp`) | **stub** | extension has its own TS server; no compiler-side LSP binary |
@@ -60,9 +62,9 @@ source → lexer (327) → parser (816, error recovery ≤10 errors)
 | Test runner (`por test`) | **stub** | golden/integration tests exist in shell; no user-facing runner |
 | Linter | **missing** | not even dispatched by the CLI |
 | Debugger | **stub** | no DAP, no VM debug hooks; line info exists in `.pbc` |
-| Fuzzing | **missing** | no harness/corpus/CI job (lexer/parser/pbc/json/zip all reachable by fuzzer) |
-| CI | **implemented** | Ubuntu build+test, ASan/UBSan, Windows MSYS2, VS Code job — 5/5 green on `5a69e2d` |
-| Cross-platform | **partial** | Linux + Windows proven in CI; **macOS untested**; **clang untested** (GCC only); MSVC unsupported (documented) |
+| Fuzzing | **implemented (PR #12), smoke-grade** | 7 targets (lexer/parser/sema/pbc+verifier/json/zip/manifest), committed corpus, deterministic repro driver, `make fuzz-smoke` in `make test`, libFuzzer CI job; **no coverage claims**; `zip_extract`-to-disk explicitly not fuzzed (documented) |
+| CI | **implemented (7 jobs)** | Ubuntu gcc, Ubuntu **Clang**, ASan/UBSan, Windows MSYS2, **libFuzzer**, **macOS**, VS Code — see `docs/STATUS.md` for the validating run |
+| Cross-platform | **mostly complete** | Linux (gcc + Clang) and Windows proven in CI; **macOS job added (PR #12)** — claims only while green; MSVC unsupported (documented) |
 | Docs | **partial** | spec/architecture/pkg docs strong; missing installation guide, tutorial, CLI reference, changelog, troubleshooting, language comparison; **3 stale claims fixed this PR** (§3) |
 | Examples | **implemented** | 3 examples + README snippet gated in `make test`/CI |
 | Benchmarks | **implemented** | `make bench`, 9 cases, honesty rules in `bench/README.md` |
@@ -78,13 +80,26 @@ source → lexer (327) → parser (816, error recovery ≤10 errors)
 | F-4 | `ROADMAP.md` said "VS Code extension: planned" and "language server: planned" — extension shipped; accurate status recorded (embedded TS server works; standalone `por lsp` planned) |
 | F-5 | TextMate grammar lacked the built-in type names `List`/`Map` (spec §5.1) — added to the type rule (no invented syntax) |
 
+### Fixed in PR #12 (Phase 3 runtime/VM audit)
+| ID | Finding (all with regression tests) |
+|---|---|
+| R-1 | **GC never collected anything** — `gc_mark_obj` walked each object's global `->next` chain, so marking any root marked every object; 30M short-lived strings OOM'd under 400 MB. Fixed with iterative cycle-safe gray-stack marking. |
+| R-2 | Sweep accounting subtracted a fixed `sizeof(Obj)+64` per object, not the real size — would silently disable future collections once R-1 was fixed. Objects now record their exact `gc_alloc` size. |
+| R-3 | `map_set`/`map_get`/`map_delete` probed until an empty slot — a table with no empty slot (delete-all, then insert/lookup) **spun forever**. Probes bounded by table size. |
+| R-4 | `str_concat` added two `int` lengths unchecked (integer overflow → negative size). Now a graceful `text too large` fault. |
+| R-5 | Verifier accepted `MAKE_CLOSURE` whose capture count ≠ child proto `n_upvals` → crafted `.pbc` indexed `cells[]` out of bounds. Rejected in verifier **and** VM. |
+| R-6 | Module init protos with upvalues: `run_init` builds a zero-cell closure → `LOAD_UPVAL` OOB. Rejected in verifier and guarded in `run_init`. |
+| R-7 | `setup_frame` grew the stack unbounded — nested 65535-local frames (verified-legal image) could request gigabytes. Now a graceful fault at `VM_STACK_MAX`. |
+| R-8 | Interpreter `ip` range check missed negative offsets (defense in depth). |
+| R-9 | **`print` of a self-containing list segfaulted** (infinite recursion in `value_to_text`) — any 3-line program. Now depth-limited (64) with bounded output. |
+
 ### Open
 | ID | Severity | Finding |
 |---|---|---|
 | O-1 | ~~high~~ **RESOLVED 2026-12-14** | T-1: literal element join (spec §5.2) implemented — `[1,2.5]` is `List[Num]` and rejected by `List[Int]`; rule-2 `Any` edge kept as a documented dynamic escape hatch (stdlib `List[Any]` polymorphism depends on it); decision recorded in `docs/DESIGN-generics.md` |
 | O-2 | ~~medium~~ **PARTIAL** | `por lint`/`por doc`/`por clean` now honest exit-2 stubs (no more misleading file-read error); real implementations = Phase 3 |
-| O-3 | medium | No fuzzing infra for lexer/parser/`.pbc`/JSON/zip (Phase 9) |
-| O-4 | medium | macOS + clang CI absent (Phase 10) — macOS remains "expected, unverified" |
+| O-3 | ~~medium~~ **RESOLVED (PR #12)** | Fuzzing infra shipped: 7 targets, corpus, repro driver, smoke in `make test`, libFuzzer CI job (smoke/differential grade — no coverage claims) |
+| O-4 | ~~medium~~ **RESOLVED (PR #12)** | Clang + libFuzzer + macOS jobs added; macOS claims allowed only while its job is green |
 | O-5 | medium | Docs set incomplete: installation, getting started, CLI reference, changelog, troubleshooting, comparison (Phase 11/13) |
 | O-6 | medium | No user-facing test runner (`por test`) despite golden-test infrastructure (Phase 5) |
 | O-7 | low | REPL has no persistent history/readline (documented) |
@@ -95,8 +110,14 @@ source → lexer (327) → parser (816, error recovery ≤10 errors)
 - zip-slip/path traversal, JSON depth/limits, pbc corruption, package
   checksums: previously fixed with regression tests (`tests/pkg.c`,
   negative pbc battery) — still green under ASan+LSan.
-- Untrusted-input surfaces (lexer, parser, pbc loader, JSON, zip) all
-  have negative tests but **no fuzzing** (O-3).
+- Untrusted-input surfaces (lexer, parser, pbc loader, JSON, zip,
+  manifest) now have negative tests **and** fuzz targets (PR #12);
+  smoke/differential grade, no coverage claims.
+- PR #12 hardening: verifier capture-count + init-upvalue rules, frame
+  stack bound, bounded map probes, depth-limited printing, exact GC
+  accounting. Residual (documented): `zip_extract`-to-disk not fuzzed
+  (filesystem writes during runs) — read-only parsing and
+  `zip_path_safe` are fuzzed; extraction covered by package tests.
 - No secrets/credentials in repo; workflows least-privilege
   (`permissions: contents: read`); tests need no tokens (pkg E2E uses
   local mock registries).
@@ -106,8 +127,9 @@ source → lexer (327) → parser (816, error recovery ≤10 errors)
 | Gate | Result |
 |---|---|
 | `make` (gcc 12.2 `-O2`) | 0 warnings |
-| `make test` | unit **432/0**, pkg **149/0**, integration **39/39**, package **69/69**, examples **10/10** (post T-1) |
-| `make test-asan` | exit 0, 0 findings (leak detection on) |
+| `make test` | unit **453/0**, pkg **149/0**, integration **41/41**, package **69/69**, examples **10/10**, fuzz-smoke **7/7** (post PR #12) |
+| `make test-asan` | exit 0, 0 findings (leak detection on; includes ASan fuzz smoke) |
+| fuzz validation | 7 targets × 6000 iters × 3 seeds under ASan/UBSan = 126k executions, 0 findings |
 | `vscode` `npm test` | **89 passing**; grammar tests included |
 | CI (`5a69e2d`, pre-merge of PR #9) | 5/5 jobs green (Ubuntu, ASan, Windows, VS Code) |
 | Type probe battery (Phase 2) | 51 probes classified: 46 first-run matches, 2 bugs fixed, 1 pending approval, 4 wrong expectations |

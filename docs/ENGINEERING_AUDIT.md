@@ -1,5 +1,12 @@
 # POORIA Engineering Audit — Phase 1
 
+> **HISTORICAL RECORD.** This document captures the Phase 0–2
+> era of the engineering audit (dated snapshots of test counts and
+> findings). It is kept for provenance. **Current status lives in
+> `docs/STATUS.md`**; the phase tracker is `docs/FINAL_ROADMAP.md`;
+> the consolidated findings register is `docs/FINAL_ENGINEERING_AUDIT.md`.
+
+
 Date: 2026-12-13 · Branch: `arena/e7904d41-pooria-language` · Toolchain: gcc 12.2.0,
 GNU make, Node 22 (extension only).
 

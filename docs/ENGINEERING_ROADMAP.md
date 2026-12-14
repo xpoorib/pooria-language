@@ -1,5 +1,12 @@
 # POORIA — 12-Phase Engineering Mission Roadmap
 
+> **HISTORICAL RECORD.** This document captures the Phase 0–2
+> era of the engineering roadmap (dated snapshots of test counts and
+> findings). It is kept for provenance. **Current status lives in
+> `docs/STATUS.md`**; the phase tracker is `docs/FINAL_ROADMAP.md`;
+> the consolidated findings register is `docs/FINAL_ENGINEERING_AUDIT.md`.
+
+
 Execution tracker for the production-quality engineering mission. This is
 the **phase status board**; `ROADMAP.md` (repository root) remains the
 feature/versions roadmap and `spec/POORIA.md` the language definition.

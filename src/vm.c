@@ -20,6 +20,17 @@ static Value pop(VM *vm);
 void vm_push(VM *vm, Value v) { push(vm, v); }
 Value vm_pop(VM *vm) { return pop(vm); }
 
+/* Temporary roots: VM/native code that builds an object in a C local and
+ * then allocates again (e.g. message + kind strings before error_new)
+ * must park it here — otherwise a collection in between frees it. */
+static void root_push(VM *vm, Value v) {
+  if (vm->n_tmp_roots < 8) vm->tmp_roots[vm->n_tmp_roots++] = v;
+}
+static void root_pop(VM *vm, int n) {
+  vm->n_tmp_roots -= n;
+  if (vm->n_tmp_roots < 0) vm->n_tmp_roots = 0;
+}
+
 static Value pop(VM *vm) {
   if (vm->top <= 0) {
     vm_raise_msg(vm, "fault", "internal: operand stack underflow");
@@ -73,11 +84,17 @@ void vm_raise_msg(VM *vm, const char *kind, const char *fmt, ...) {
   char *msg = por_alloc((size_t)n + 1);
   vsnprintf(msg, (size_t)n + 1, fmt, ap2);
   va_end(ap2);
-  /* operands of the failing operation are still on the stack (rooted) */
+  /* operands of the failing operation are still on the stack (rooted);
+   * the two fresh strings are parked in the temp roots because each
+   * allocation may collect before the Error object exists */
   Str *m = str_new(vm, msg, n);
+  root_push(vm, val_obj((Obj *)m));
   Str *k = str_new(vm, kind, (int)strlen(kind));
+  root_push(vm, val_obj((Obj *)k));
   free(msg);
-  vm_raise(vm, val_obj(error_new(vm, val_obj(m), val_obj(k))));
+  ErrObj *e = error_new(vm, val_obj((Obj *)m), val_obj((Obj *)k));
+  root_pop(vm, 2);
+  vm_raise(vm, val_obj((Obj *)e));
 }
 
 char *vm_value_string(VM *vm, Value v) {
@@ -877,14 +894,19 @@ static int run(VM *vm) {
           err = v;
         } else if (is_obj(v, OBJ_STR)) {
           Str *k = str_new(vm, "error", 5);
-          err = val_obj(error_new(vm, v, val_obj(k)));
+          root_push(vm, val_obj((Obj *)k));
+          err = val_obj(error_new(vm, v, val_obj((Obj *)k)));
+          root_pop(vm, 1);
         } else {
           Buf b; buf_init(&b);
           value_to_text(vm, v, &b);
           Str *m = str_new(vm, b.data ? b.data : "?", (int)b.len);
+          root_push(vm, val_obj((Obj *)m));
           Str *k = str_new(vm, "error", 5);
+          root_push(vm, val_obj((Obj *)k));
           buf_free(&b);
-          err = val_obj(error_new(vm, val_obj(m), val_obj(k)));
+          err = val_obj(error_new(vm, val_obj((Obj *)m), val_obj((Obj *)k)));
+          root_pop(vm, 2);
         }
         vm_raise(vm, err);
         break;
@@ -951,12 +973,16 @@ VM *vm_create(Image *im, char **err) {
   vm->in = stdin;
   vm->out = stdout;
   vm->next_gc = 1024 * 1024;
+  vm->gc_stress = getenv("POR_GC_STRESS") != NULL;
 
   vm->n_mods = im->n_modules;
   vm->mod_objs = por_calloc((size_t)(im->n_modules ? im->n_modules : 1), sizeof(ModuleObj *));
   for (int i = 0; i < im->n_modules; i++) {
     const ModuleDef *md = &im->modules[i];
     ModuleObj *m = (ModuleObj *)gc_alloc(vm, sizeof(ModuleObj), OBJ_MODULE);
+    /* m is not reachable from any root until mod_objs[i] is set; park it
+     * while its name string and prelude natives allocate */
+    root_push(vm, val_obj((Obj *)m));
     m->idx = i;
     m->globals_cap = POR_N_PRELUDE + md->n_globals;
     if (m->globals_cap < POR_N_PRELUDE) m->globals_cap = POR_N_PRELUDE;
@@ -964,10 +990,12 @@ VM *vm_create(Image *im, char **err) {
     m->name = str_new(vm, md->name, (int)strlen(md->name));
     if (fill_prelude(vm, m) != 0) {
       *err = por_strdup("internal: prelude native missing from registry");
+      root_pop(vm, 1);
       vm_destroy(vm);
       return NULL;
     }
     vm->mod_objs[i] = m;
+    root_pop(vm, 1);
   }
   return vm;
 }

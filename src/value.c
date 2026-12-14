@@ -3,7 +3,10 @@
 /* ---- object allocation ------------------------------------------------ */
 
 Obj *gc_alloc(VM *vm, size_t size, ObjKind kind) {
-  if (vm->bytes_alloc + size > vm->next_gc) gc_collect(vm);
+  /* POR_GC_STRESS=1 collects before every allocation: a root-tracking
+   * regression turns into an immediate use-after-free (ASan-visible) */
+  if (vm->bytes_alloc + size > vm->next_gc || vm->gc_stress)
+    gc_collect(vm);
   Obj *o = por_calloc(1, size);
   o->kind = (uint8_t)kind;
   o->marked = 0;

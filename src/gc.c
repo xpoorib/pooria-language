@@ -99,6 +99,8 @@ void gc_mark_value(VM *vm, Value v) {
 
 static void mark_roots(VM *vm) {
   for (int i = 0; i < vm->top; i++) gc_mark_value(vm, vm->stack[i]);
+  for (int i = 0; i < vm->n_tmp_roots; i++)
+    gc_mark_value(vm, vm->tmp_roots[i]);
   for (int i = 0; i < vm->n_mods; i++)
     if (vm->mod_objs[i]) gc_mark_obj(vm, (Obj *)vm->mod_objs[i]);
   if (vm->has_error) gc_mark_value(vm, vm->error_val);
