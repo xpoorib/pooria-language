@@ -46,6 +46,15 @@ por repl                 # REPL
 por version
 ```
 
+```sh
+por init my-app         # new project (pooria.json, src/main.pooria, lock)
+por install hello       # add a dependency (SHA-256 verified, lockfile updated)
+por list / por verify   # what's installed / re-check every file's checksum
+por search <query>      # registry search
+por publish [--upload]  # pack dist/<name>-<ver>.ppkg (+ upload via gh)
+por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
+```
+
 ## What's in the box
 
 | Component | Status |
@@ -61,8 +70,9 @@ por version
 | Runtime values + GC | ✅ tagged values, mark-sweep collector |
 | Standard library | ✅ Core/Math/Strings/Collections/IO/Files/Time (`lib/*.por`, embedded) |
 | CLI (`por`) + REPL | ✅ |
-| Automated tests | ✅ 165 unit checks + 24 integration tests |
-| Networking, package manager, debugger, LSP, VS Code extension | ❌ not yet (see ROADMAP.md) |
+| Package manager | ✅ `init/install/remove/update/list/search/info/verify/publish/validate`, lockfile, SHA-256 integrity, offline cache, local+remote registries |
+| Automated tests | ✅ 165 language unit + 149 package unit checks; 31 integration + 65 package-manager E2E tests |
+| Networking, debugger, LSP, VS Code extension | ❌ not yet (see ROADMAP.md) |
 | Self-hosting | ❌ not yet (staged plan in ROADMAP.md — never claimed before demonstrated) |
 
 ## Examples
@@ -78,13 +88,18 @@ por version
 ## Testing
 
 ```sh
-make test               # unit (tests/unit.c) + integration (tests/integration.sh)
+make test               # tests/unit.c + tests/pkg.c + integration + package
+make test-asan          # everything again under ASan/UBSan with leak detection
 ```
 
 The integration suite drives the real `por` binary over golden programs:
 language features, standard library, error traces, `.pbc` round-trips
 (including corruption rejection), multi-module imports with cycle detection,
-REPL sessions, exit codes, and a GC stress test.
+REPL sessions, exit codes, and a GC stress test. `tests/package.sh` runs the
+full package-manager lifecycle against a **local mock registry** built from
+`por publish` output — no network and no GitHub token — covering install,
+transitive dependencies, verification, tamper detection, offline mode,
+conflicts and validation.
 
 ## Project layout
 
@@ -96,6 +111,10 @@ src/              compiler + runtime (C11, no dependencies beyond libc/libm)
   format                           .pbc writer/reader
   value gc vm natives             execution engine
   compile cli repl disasm         driver, CLI, REPL
+  fs sha256 json semver           package-manager foundations
+  manifest lockfile zip           manifest, lockfile, .ppkg archives
+  http registry resolver          fetching, metadata, dependency resolution
+  pkgman publish cmd_pkg          commands: init/install/…/publish/validate
 lib/*.por         standard library, embedded at build time via tools/embed.py
 tests/            unit + integration suites
 examples/         runnable example programs
@@ -108,6 +127,14 @@ docs/             architecture notes, roadmap
   semantics, stdlib surface, bytecode overview.
 - **[docs/architecture.md](docs/architecture.md)** — how the compiler and VM
   are put together.
+- **[docs/package-manager.md](docs/package-manager.md)** — commands, layout,
+  ranges, resolution, offline mode, module integration, platform support.
+- **[docs/package-format.md](docs/package-format.md)** — the `.ppkg` archive
+  format and its safe-extraction rules.
+- **[docs/registry.md](docs/registry.md)** — registry document schemas and
+  how to run one (including a local mock).
+- **[docs/package-security.md](docs/package-security.md)** — threat model,
+  guarantees, and the honest list of residual risks.
 - **[ROADMAP.md](ROADMAP.md)** — staged plan toward self-hosting and the tool
   ecosystem (only shipped things are claimed).
 

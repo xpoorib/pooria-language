@@ -48,14 +48,14 @@ binary. Only at that point does this repository claim "self-hosting".
 (Stage 5 may legitimately be reached with a mixed bootstrap: Stage 1
 compiler builds the POORIA compiler, which then rebuilds itself.)
 
-## Tooling roadmap (none of these ship yet)
+## Tooling roadmap
 
 | Tool | Status |
 |---|---|
 | `por run/build/check/dis/repl/version` | ✅ shipped |
 | `por fmt` (formatter) | planned — needs a concrete syntax-fidelity story |
 | `por test` (test runner) | planned — golden tests exist; runner is next |
-| package manager | planned — after module system grows versioning |
+| package manager | ✅ shipped — `por init/install/remove/update/list/search/info/verify/publish/validate`, `pooria.lock`, SHA-256 integrity, offline cache, configurable/local registry (docs/package-manager.md) |
 | debugger | planned — needs DWARF-like line tables in `.pbc` (line tables already exist) |
 | language server | planned — depends on a stable AST/diagnostics API |
 | VS Code extension | planned — LSP client once the server exists |
