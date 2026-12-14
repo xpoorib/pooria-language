@@ -1,5 +1,6 @@
 # POORIA build
 CC      ?= gcc
+PYTHON  ?= python3
 CFLAGS  ?= -std=c11 -Wall -Wextra -O2 -g
 CFLAGS  += -Isrc
 LDFLAGS ?= -lm
@@ -22,7 +23,7 @@ all: por
 
 # embedded standard-library sources (generated from lib/*.por)
 src/stdlib_gen.c: lib/*.por tools/embed.py
-	python3 tools/embed.py lib src/stdlib_gen.c
+	$(PYTHON) tools/embed.py lib src/stdlib_gen.c
 
 src/stdlib_gen.h: src/stdlib_gen.c
 	@touch src/stdlib_gen.h

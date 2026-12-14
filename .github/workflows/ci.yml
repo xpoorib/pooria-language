@@ -35,8 +35,26 @@ jobs:
       - name: Build and run everything under sanitizers
         run: make test-asan
 
-  # NOTE on Windows: the package manager's process/filesystem layer
-  # (fork/exec, mkstemp, POSIX paths) has not been verified on Windows,
-  # so no Windows runner is claimed here. Add a windows-latest matrix
-  # entry only after the build and the full test suite are confirmed to
-  # pass on Windows (see docs/package-manager.md, "Platform support").
+  windows:
+    name: build + test (Windows, MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-python
+
+      - name: Build
+        run: make PYTHON=python
+
+      - name: Unit + integration + package tests
+        run: make test PYTHON=python
