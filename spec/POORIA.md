@@ -354,6 +354,12 @@ raise_stmt  := "raise" expr "."
 attempt_stmt := "attempt" block "rescue" [ IDENT "as" type ] block "end"
 ```
 
+**`else if` chains.** An `else` directly followed by `if` — including
+across line breaks — is parsed as an else-if *chain* link, not as a
+nested statement: the whole `if`/`else if`/`else` sequence shares the
+single trailing `end` (as in the §1.1 example). Consequently an else
+block cannot *begin* with a nested `if`; write the chain form instead.
+
 ### 6.1 `for ... in`
 
 Iterates:
@@ -561,7 +567,7 @@ let_decl     := "let" IDENT [ "as" type ] "be" expr "."
 fix_decl     := "fix" IDENT [ "as" type ] "be" expr "."
 set_stmt     := "set" lvalue "to" expr "."
 lvalue       := IDENT | postfix
-if_stmt      := "if" expr "then" block [ "else" ( if_stmt | block ) ] "end"
+if_stmt      := "if" expr "then" block { "else" "if" expr "then" block } [ "else" block ] "end"
 while_stmt   := "while" expr "do" block "end"
 for_stmt     := "for" IDENT "in" expr "do" block "end"
              |  "for" IDENT "from" expr "to" expr [ "by" expr ] "do" block "end"
