@@ -95,6 +95,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # extension tests execute the real compiler (compiler.test.ts
+      # asserts the binary exists)
+      - name: Build compiler
+        run: make
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
