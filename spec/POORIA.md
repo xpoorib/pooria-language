@@ -470,6 +470,8 @@ use_stmt := "use" ( IDENT | STRING ) "."
 * `use Math.` imports the standard-library module `Math`.
 * `use "helpers".` imports the sibling file `helpers.por` (a path relative
   to the importing file, `.por` optional).
+* `use name.` also resolves to a package installed by `por install`
+  (lock-pinned; see `docs/package-manager.md`).
 
 Rules:
 
@@ -480,6 +482,10 @@ Rules:
    module are exported and reachable as `Name.member`.
 4. The importing module must `use` a name before referring to it; otherwise
    the name is unresolved.
+5. Code inside an installed package may only import files within that
+   package's directory: a quoted relative import that resolves outside
+   `.pooria/packages/<name>/<version>/` is a compile error. Project code
+   keeps free relative traversal.
 
 ```pooria
 use Math.
@@ -512,6 +518,11 @@ expression nesting while parsing, 16000 levels of expression nesting during
 type analysis (e.g. very long `a+b+c+...` chains), or 10000 levels of block
 nesting (`if`/`while`/function bodies). Generated code stays far below all
 three; see `docs/ENGINEERING_AUDIT.md` for the measurements behind them.
+
+Diagnostics: the parser reports up to 10 syntax errors per file — after a
+failed statement it resynchronizes at that statement's terminating `.`
+so later statements are reported too — then stops; semantic analysis,
+which walks the recovered-or-failed parse, reports every error it finds.
 
 ---
 

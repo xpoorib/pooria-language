@@ -71,7 +71,7 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 | Standard library | ✅ Core/Math/Strings/Collections/IO/Files/Time (`lib/*.por`, embedded) |
 | CLI (`por`) + REPL | ✅ |
 | Package manager | ✅ `init/install/remove/update/list/search/info/verify/publish/validate`, lockfile, SHA-256 integrity, offline cache, local+remote registries |
-| Automated tests | ✅ 165 language unit + 149 package unit checks; 31 integration + 65 package-manager E2E tests |
+| Automated tests | ✅ 197 language unit + 149 package unit checks; 34 integration + 69 package-manager E2E tests |
 | Networking, debugger, LSP, VS Code extension | ❌ not yet (see ROADMAP.md) |
 | Self-hosting | ❌ not yet (staged plan in ROADMAP.md — never claimed before demonstrated) |
 
@@ -135,6 +135,8 @@ docs/             architecture notes, roadmap
   how to run one (including a local mock).
 - **[docs/package-security.md](docs/package-security.md)** — threat model,
   guarantees, and the honest list of residual risks.
+- **[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)** — build, test, style and
+  the ground rules for changes (no fake features, no weakened tests).
 - **[ROADMAP.md](ROADMAP.md)** — staged plan toward self-hosting and the tool
   ecosystem (only shipped things are claimed).
 

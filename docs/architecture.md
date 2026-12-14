@@ -43,7 +43,13 @@ VM (src/vm.c)               operand stack + call frames; run() dispatches;
 - `use Name.` imports a standard-library module (embedded from `lib/*.por`
   into `src/stdlib_gen.c` at build time by `tools/embed.py`).
 - `use "path".` imports a file relative to the importing file (`.por`
-  appended when missing).
+  appended when missing). Quoted imports from inside an installed package
+  (`.pooria/packages/<name>/<version>/`) may not escape that directory
+  (audit F-9); project files keep free relative traversal.
+- `use name.` also resolves to an installed package: manifest walk-up from
+  the importing file, version pinned by `pooria.lock`, files integrity-
+  checked at install time (see `docs/package-manager.md`). No package code
+  or scripts ever run on install.
 - The driver (`src/compile.c`) compiles dependencies on demand, detects
   cycles via a loading stack, and registers modules in dependency order.
 - Module bindings are runtime `ModuleObj` values held in globals; member

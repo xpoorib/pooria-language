@@ -212,3 +212,44 @@ Post-fix results: `unit: 165 checks, 0 failures` · `integration: 31 passed, 0 f
 - Regression tests: 7 new integration cases (3 limit pairs + import fallback).
 - This document; spec §9 now records the three nesting limits.
 - Final state: `make test` → 165/0 + 31/0 (0 warnings), `make test-asan` → exit 0.
+
+
+---
+
+# Phase 2 addendum (2026-12-14): package-manager era re-audit
+
+Baseline re-verified before any change: `make` 0 warnings; `make test`
+165/0 + 149/0 + 31/31 + 65/65; `make test-asan` exit 0.
+
+## A. Findings and fixes
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| P-1 | High | Parser was fail-fast (limitation 4.1): only the *first* syntax error of a file was reported, while sema already reported all type errors | **Fixed** — statement-level recovery in `parse_program` (`sync_top`), capped at 10 syntax errors/file; contract unchanged (any error ⇒ parse fails). Unit + integration tests |
+| P-2 | High (security) | Audit F-9 required package containment *before* the package manager; PR #4 shipped packages without confining quoted imports, so package code could `use "../../.."` out of its directory | **Fixed** — lexical path normalization + `path_within` check in `use_hook`; escaping imports fail with `import "…" escapes package '…'`. Project code unaffected. E2E tests (escape refused, same-package import allowed) |
+| P-3 | Medium | Malformed-bytecode negative coverage was one ad-hoc CRC flip in integration; master prompt asks for a permanent malformed-`.pbc` battery | **Fixed** — unit battery: empty/short/bad-magic/bad-version/length-mismatch/CRC/truncated-payload/const-count-bomb + CRC-repaired byte-flip property cases (crash-free under ASan); integration adds bad-magic and truncated CLI cases |
+| D-1 | Doc | ROADMAP Stage 1 claimed "165 unit checks and 24 integration tests" (stale since the audit fixes) | **Fixed** |
+| D-2 | Doc | `docs/architecture.md` module section predated packages (no walk-up, no containment) | **Fixed** |
+| D-3 | Doc | No contribution/testing guide (master prompt item 13) | **Fixed** — `docs/CONTRIBUTING.md` |
+
+## B. Still deferred (honest list)
+
+1. **REPL session growth** (Phase 1 limitation 4.2) — unchanged.
+2. **`-Wformat-truncation` at `-O1`** (Phase 1 limitation 4.3) — unchanged;
+   default `-O2` build stays warning-free.
+3. **Bare-name import sandbox** — F-9 confinement covers *quoted* imports of
+   package code; a package importing another package by bare name walks up to
+   the app root by design (lock-pinned, integrity-checked). Documented.
+4. **Tooling** — `fmt`, `test`, `linter`, `lsp`, `dbg` remain declared stubs
+   (exit 2, "see ROADMAP.md"); the VS Code extension covers grammar,
+   diagnostics and its own formatter only.
+5. **Benchmarks** — no reproducible benchmark harness yet (master prompt
+   item 11); must exist *before* any optimization work.
+6. **Stdlib audit pass** (master prompt item 7) — no full consistency/error-
+   handling audit of `lib/*.por` has been run since the backend phase.
+
+## C. Final state of this addendum
+
+`make test` → **197 unit + 149 package unit + 34 integration + 69 package
+E2E**, 0 failures, 0 warnings; `make test-asan` → exit 0.
+Limitation 4.1 (fail-fast parsing) is **resolved** by P-1 above.
