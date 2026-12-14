@@ -6,3 +6,4 @@ src/stdlib_gen.c
 vscode/node_modules/
 vscode/out/
 vscode/*.vsix
+tests/pkg

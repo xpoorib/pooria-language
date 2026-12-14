@@ -1,4 +1,5 @@
 #include "compile.h"
+#include "pkgman.h"
 #include "parser.h"
 #include "codegen.h"
 #include "stdlib_gen.h"
@@ -209,17 +210,25 @@ static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
     src_text = file_text;
     free(resolved);
   } else {
-    /* bare name: standard library */
+    /* bare name: standard library first, then installed packages */
     src_text = stdlib_source(name);
-    if (!src_text) {
-      diags_add(&cs->errs, NULL, line, col,
-                "unknown module '%s' (standard library modules are "
-                "Math, Strings, Collections, IO, Files, Time; "
-                "files must be quoted: use \"file\".)", name);
-      return NULL;
+    if (src_text) {
+      key = por_alloc(strlen(name) + 6);
+      sprintf(key, "std:%s", name);
+    } else {
+      char *pkg_text = pkg_module_source(name, from_dir, &key, &src_name);
+      if (pkg_text) {
+        file_text = pkg_text; /* owned; freed with the other buffers */
+        src_text = pkg_text;
+      } else {
+        diags_add(&cs->errs, NULL, line, col,
+                  "unknown module '%s' (standard library modules are "
+                  "Math, Strings, Collections, IO, Files, Time; "
+                  "files must be quoted: use \"file\"; or install the "
+                  "package with 'por install %s')", name, name);
+        return NULL;
+      }
     }
-    key = por_alloc(strlen(name) + 6);
-    sprintf(key, "std:%s", name);
   }
 
   ModuleInfo *existing = find_module(cs, key);
