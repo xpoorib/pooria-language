@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 RUNS="${1:-20000}"
 CC_BIN="${FUZZ_CC:-clang}"
 OUT=fuzz/build
-mkdir -p "$OUT"
+mkdir -p "$OUT" fuzz/crashes
 
 if ! command -v "$CC_BIN" >/dev/null 2>&1; then
   echo "::error::fuzz: compiler '$CC_BIN' not found on PATH"
