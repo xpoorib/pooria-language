@@ -7,3 +7,4 @@ vscode/node_modules/
 vscode/out/
 vscode/*.vsix
 tests/pkg
+bench/.target.por
