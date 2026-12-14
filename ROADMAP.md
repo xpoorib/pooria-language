@@ -59,6 +59,7 @@ compiler builds the POORIA compiler, which then rebuilds itself.)
 | `por fmt` (formatter) | planned — needs a concrete syntax-fidelity story |
 | `por test` (test runner) | planned — golden tests exist; runner is next |
 | package manager | ✅ shipped — `por init/install/remove/update/list/search/info/verify/publish/validate`, `pooria.lock`, SHA-256 integrity, offline cache, configurable/local registry (docs/package-manager.md) |
+| cross-platform CI | ✅ shipped — Ubuntu (incl. ASan/UBSan) and Windows (MSYS2 UCRT64) jobs both build and pass all four suites on every push/PR |
 | debugger | planned — needs DWARF-like line tables in `.pbc` (line tables already exist) |
 | language server | planned — depends on a stable AST/diagnostics API |
 | VS Code extension | planned — LSP client once the server exists |

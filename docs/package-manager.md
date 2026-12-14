@@ -151,14 +151,25 @@ never placed on command lines.
 
 ## Platform support
 
-* **Linux: supported and tested** (the entire suite, including the
-  end-to-end package tests, runs on Ubuntu).
+* **Linux: supported and tested** — the entire suite, including the
+  end-to-end package tests, runs on Ubuntu in CI (plus a separate
+  ASan/UBSan job) on every push and pull request.
+* **Windows: supported and tested** (MSYS2 UCRT64, MinGW-w64 gcc) — the
+  same four suites (language unit, package unit, integration, package
+  E2E) run on `windows-latest` in CI and pass. What that means in
+  practice:
+  - the CRT differences are centralized in `src/portable.h` (one-arg
+    `mkdir`, `lstat`→`stat` since installs never create symlinks,
+    `PATH_MAX` fallback); subprocesses use `_spawnvp` (never a shell);
+  - stdout/stderr are LF for pipes and files (deterministic output for
+    tests and tooling); an interactive console keeps CRLF;
+  - deep-nesting guards work because the Windows link reserves a 32 MB
+    stack (spec §9 thresholds are unchanged);
+  - `curl.exe` is used for http(s) fetches; CI exercises `file://`
+    registries only, so remote fetches on Windows are implemented but
+    not CI-proven;
+  - **MSVC is not supported** — MinGW-w64/MSYS2 only.
 * **macOS: expected to work** (POSIX code paths) but not CI-verified.
-* **Windows: not yet verified.** The code avoids POSIX-only calls where
-  possible and uses `/` separators (accepted by the Windows C runtime),
-  but the process/filesystem layer has never been built or tested on
-  Windows. No Windows support is claimed until it is — see the note in
-  `.github/workflows/ci.yml`.
 
 ## Known limitations
 
