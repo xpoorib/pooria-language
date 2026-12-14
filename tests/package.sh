@@ -8,7 +8,16 @@ set -u
 cd "$(dirname "$0")/.."
 
 POR="$PWD/por"
+[ -x "$POR" ] || POR="$PWD/por.exe"   # Windows links produce por.exe
 TMP=$(mktemp -d)
+# Windows/MSYS2: use one path form everywhere. Native por.exe sees argv
+# paths converted by the MSYS2 runtime but does NOT convert env values or
+# file:// URLs embedded in registry JSON — so normalize $TMP once to the
+# m-form (C:/...) which bash, the native CRT and echo-comparisons all
+# agree on. Byte-identical to the old value on Linux (no cygpath).
+if command -v cygpath >/dev/null 2>&1; then
+  TMP="$(cygpath -m "$TMP")"
+fi
 trap 'rm -rf "$TMP"' EXIT
 export POORIA_HOME="$TMP/home"
 # make sure no ambient credentials or registry overrides leak in

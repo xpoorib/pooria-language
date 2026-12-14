@@ -13,6 +13,11 @@ make test-asan    # same suites under Address/UB sanitizers (slower)
 Current counts (update this line when tests are added):
 **226 language unit + 149 package unit; 36 integration + 69 package E2E.**
 
+CI runs every push on **Ubuntu** (including an ASan/UBSan job) and on
+**Windows (MSYS2 UCRT64)** — keep shell suites POSIX-first with
+`cygpath`-guarded normalization, and never add a POSIX-only C API
+without a `src/portable.h` shim.
+
 ## Ground rules
 
 - **Never weaken or delete a test** to make CI green. Fix the code, or

@@ -280,12 +280,50 @@ size guards, `list_insert`/`list_remove_at` bounds faults (all catchable),
 
 Unchanged from the Phase 2 list: REPL session growth, `-Wformat-truncation`
 at `-O1`, bare-name package import policy (documented), tooling stubs
-(`fmt`/`test`/`lsp`/`dbg`), linter, debugger, Windows CI, and a
-cross-language benchmark harness (explicitly out of scope per
-`bench/README.md` honesty rules).
+(`fmt`/`test`/`lsp`/`dbg`), linter, debugger, and a cross-language
+benchmark harness (explicitly out of scope per `bench/README.md`
+honesty rules). Windows CI was completed in Phase 4 below.
 
 ## C. Final state of this addendum
 
 `make test` → **226 unit + 149 package unit + 36 integration + 69 package
 E2E**, 0 failures, 0 warnings; `make test-asan` → exit 0;
 `make bench` → 9 cases, baseline recorded in this PR.
+
+
+---
+
+# Phase 4 addendum (2026-12-14): Windows compatibility + cross-platform CI
+
+Baseline before changes: Linux green (226/149/36/69, ASan clean, 0
+warnings); no Windows build existed; CI explicitly declined to claim a
+Windows runner.
+
+## A. Findings and fixes (each verified by the Windows CI job)
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| W-1 | Blocker | POSIX-only APIs: two-arg `mkdir`, `lstat`, `PATH_MAX`, unconditional `<sys/wait.h>`, `fork`/`execvp`/`setenv` subprocesses, `mkstemp`, `mkdtemp` | `src/portable.h` shims; `_spawnvp` subprocess implementations in `publish.c` and `http.c` (still no shell); C11 `"wbx"` exclusive-create temp files; portable `mktmp` in tests |
+| W-2 | Blocker | MSYS2 path forms: native `por.exe` sees argv converted by the runtime but not env values, `file://` URLs in JSON, or text inside generated `.por` files | both shell suites normalize `$TMP` once with `cygpath -m` so bash, the CRT and expected-output comparisons agree; Linux has no `cygpath` and stays byte-identical |
+| W-3 | Blocker | `./tests/unit` → `tests/unit.exe`: bash does not exec a slash-path without the suffix | `EXEEXT` in the Makefile run recipes; `./por.exe` fallbacks in the suites; CI steps call `.exe` explicitly |
+| W-4 | High | Windows CRT text mode translated `\n` → `\r\n` on redirected stdout — every golden-output comparison failed | `cli.c` sets stdout/stderr `_O_BINARY` when not a tty (LF for pipes/files, CRLF for interactive consoles; stdin stays text) |
+| W-5 | High | 1 MB default Windows stack exhausted before the spec §9 nesting guards fired (exit 127, no diagnostic) | link with `-Wl,--stack,33554432` on Windows; guard thresholds unchanged |
+| W-6 | Medium | `TEMP` arrives with backslashes (`D:\a\_temp\…`) and leaked raw into `file://` URLs inside JSON fixtures (invalid escapes) | `mktmp` normalizes roots to `/` (the CRT accepts `/` everywhere); production JSON writer already escaped correctly |
+| W-7 | Low | CI blind spots: `make` builds only `por`; `cmp` missing from MSYS2 base; raw step logs unreachable from the sandbox | Build step builds all three binaries; `diffutils` added; each suite emits `::error::` annotations readable via the API; diagnostics notice prints uname/link flags |
+| W-8 | Doc | README claimed platforms never verified; docs said "Windows: not yet verified" | README platform row, ROADMAP shipped row, package-manager/package-security platform sections updated to the verified state |
+
+## B. Still deferred
+
+REPL session growth, `-Wformat-truncation` at `-O1`, bare-name package
+import policy (documented), tooling stubs (`fmt`/`test`/`lsp`/`dbg`),
+linter, debugger, cross-language benchmark harness, **macOS CI**,
+**MSVC support**, and **CI coverage for http(s) fetches on Windows**
+(`curl.exe` path is implemented but only `file://` registries run in CI).
+
+## C. Final state of this addendum
+
+GitHub Actions on `204df20`: `build + test (Ubuntu)` ✅ ·
+`ASan/UBSan + leak detection (Ubuntu)` ✅ ·
+`build + test (Windows, MSYS2 UCRT64)` ✅ — all four suites on both
+platforms (226 + 149 + 36 + 69), 0 failures. Local Linux: same counts,
+0 warnings, `make test-asan` exit 0.

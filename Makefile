@@ -1,5 +1,20 @@
 # POORIA build
 CC      ?= gcc
+PYTHON  ?= python3
+# Windows (MinGW/MSYS2) links produce .exe; bash will not execute
+# "./tests/unit" when the file on disk is "tests/unit.exe".
+# Windows detection: the OS env var, or MSYS2/MinGW uname (…_NT-…).
+# Windows threads default to a 1 MB stack; the documented nesting guards
+# (spec section 9: 12000/16000/10000) are tuned against the 8 MB default
+# on POSIX. Reserve 32 MB on Windows so the same thresholds produce the
+# documented diagnostic instead of exhausting the C stack first (the
+# UCRT toolchain's frames run larger than the Linux build's).
+EXEEXT  :=
+IS_WINDOWS := $(filter Windows_NT,$(OS))
+ifneq (,$(IS_WINDOWS)$(findstring _NT,$(shell uname -s 2>/dev/null)))
+EXEEXT  := .exe
+LDFLAGS += -Wl,--stack,33554432
+endif
 CFLAGS  ?= -std=c11 -Wall -Wextra -O2 -g
 CFLAGS  += -Isrc
 LDFLAGS ?= -lm
@@ -22,7 +37,7 @@ all: por
 
 # embedded standard-library sources (generated from lib/*.por)
 src/stdlib_gen.c: lib/*.por tools/embed.py
-	python3 tools/embed.py lib src/stdlib_gen.c
+	$(PYTHON) tools/embed.py lib src/stdlib_gen.c
 
 src/stdlib_gen.h: src/stdlib_gen.c
 	@touch src/stdlib_gen.h
@@ -37,8 +52,8 @@ tests/pkg: $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(HDRS) src/stdlib_gen.c
 	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(LDFLAGS)
 
 test: por tests/unit tests/pkg
-	./tests/unit
-	./tests/pkg
+	./tests/unit$(EXEEXT)
+	./tests/pkg$(EXEEXT)
 	bash tests/integration.sh
 	bash tests/package.sh
 
@@ -55,8 +70,8 @@ ASAN_LDFLAGS = -lm -fsanitize=address,undefined
 test-asan:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="$(ASAN_CFLAGS)" LDFLAGS="$(ASAN_LDFLAGS)" por tests/unit tests/pkg
-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/unit
-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/pkg
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/unit$(EXEEXT)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/pkg$(EXEEXT)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/integration.sh
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/package.sh
 	$(MAKE) clean

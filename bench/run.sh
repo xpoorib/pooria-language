@@ -5,6 +5,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 POR=./por
+[ -x "$POR" ] || POR=./por.exe   # Windows links produce por.exe
 RUNS=7          # measured runs per case (after one warmup)
 
 [ -x "$POR" ] || { echo "bench: ./por missing — run make first" >&2; exit 1; }

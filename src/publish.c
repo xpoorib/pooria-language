@@ -10,8 +10,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef _WIN32
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
+
+#include "portable.h"
 
 #include "common.h"
 #include "compile.h"
@@ -123,6 +127,38 @@ static int collect_pack(const char *root, const char *rel, PackList *out,
 
 /* ------------------------------------------------------------- subprocess */
 
+#ifdef _WIN32
+#include <process.h>
+
+/* Windows: no fork/exec. _spawnvp runs argv directly (no shell), which
+ * preserves the no-shell guarantee of the POSIX path. */
+static int run_argv(char *const argv[]) {
+  intptr_t r = _spawnvp(_P_WAIT, argv[0], (const char *const *)argv);
+  if (r < 0) return 127;
+  return (int)r;
+}
+
+/* Like run_argv but guarantees GH_TOKEN in the child environment (from
+ * GITHUB_TOKEN/POORIA_TOKEN when GH_TOKEN itself is not set). The token
+ * is never placed on any argv and never printed. */
+static int run_argv_with_gh_token(char *const argv[]) {
+  const char *gh_tok = getenv("GH_TOKEN");
+  if (!gh_tok || !gh_tok[0]) {
+    const char *src = getenv("GITHUB_TOKEN");
+    if (!src || !src[0]) src = getenv("POORIA_TOKEN");
+    if (src && src[0]) {
+      /* single-threaded CLI: set, spawn, restore. Empty == absent for
+       * every reader in this codebase. */
+      _putenv_s("GH_TOKEN", src);
+      intptr_t r = _spawnvp(_P_WAIT, argv[0], (const char *const *)argv);
+      _putenv_s("GH_TOKEN", "");
+      if (r < 0) return 127;
+      return (int)r;
+    }
+  }
+  return run_argv(argv);
+}
+#else
 /* Run argv (no shell). Returns exit status, or 127 when not found. */
 static int run_argv(char *const argv[]) {
   pid_t pid = fork();
@@ -162,6 +198,8 @@ static int run_argv_with_gh_token(char *const argv[]) {
   }
   return run_argv(argv);
 }
+
+#endif /* _WIN32 */
 
 static int gh_available(void) {
   char *av[] = {"gh", "--version", NULL};

@@ -96,8 +96,11 @@ a half-package behind.
 * **`por publish --upload` trusts `gh`**: the GitHub CLI handles
   authentication; we invoke it without shell interpolation and without
   putting tokens on argv, but its own security model applies.
-* **Windows not yet verified**: the code is written for portability but
-  has no Windows test evidence; no Windows security claims are made
+* **Windows: CI-verified on MSYS2/MinGW-w64** — the full package test
+  suite (checksum verification, traversal/symlink rejection, offline
+  mode, conflicts, tamper detection) runs green on `windows-latest`.
+  Caveats: http(s) fetches go through `curl.exe` (not CI-exercised on
+  Windows), and no MSVC-specific claims are made
   (docs/package-manager.md).
 * **Deflated ZIP not supported (v1)**: rejected rather than parsed —
   a smaller parser surface, at the cost of compatibility.

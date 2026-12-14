@@ -35,8 +35,56 @@ jobs:
       - name: Build and run everything under sanitizers
         run: make test-asan
 
-  # NOTE on Windows: the package manager's process/filesystem layer
-  # (fork/exec, mkstemp, POSIX paths) has not been verified on Windows,
-  # so no Windows runner is claimed here. Add a windows-latest matrix
-  # entry only after the build and the full test suite are confirmed to
-  # pass on Windows (see docs/package-manager.md, "Platform support").
+  windows:
+    name: build + test (Windows, MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            make
+            diffutils
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-python
+
+      - name: Build
+        run: make PYTHON=python por tests/unit tests/pkg
+
+      # split per suite so a Windows-only failure names itself
+      - name: Diagnostics
+        run: |
+          echo "::notice::tests/: $(ls -1 tests | tr '\n' ' ')"
+          echo "::notice::root binaries: $(ls -1 por* 2>/dev/null | tr '\n' ' ')"
+          echo "::notice::PATH=$PATH"
+          echo "::notice::uname=$(uname -s) OS=${OS:-unset}"
+          echo "::notice::link flags: $(make -n por 2>/dev/null | grep -o '\-Wl,--stack,[0-9]*' || echo NO-STACK-FLAG)"
+
+      # Each suite runs with its output captured and echoed as ::error::
+      # annotations on failure, because raw step logs live on a host this
+      # sandbox cannot reach; annotations come back through the API.
+      - name: Language unit tests
+        run: |
+          ./tests/unit.exe > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out
+
+      - name: Package unit tests
+        run: |
+          ./tests/pkg.exe > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out
+
+      - name: Integration tests
+        run: |
+          bash tests/integration.sh > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out
+
+      - name: Package-manager E2E tests
+        run: |
+          bash tests/package.sh > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out

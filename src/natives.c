@@ -15,6 +15,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "portable.h"
+
 /* ---- small helpers ---------------------------------------------------- */
 
 static int arg_is(Value *args, int argc, int i, ObjKind k) {

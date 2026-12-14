@@ -4,6 +4,10 @@
 #include "cmd_pkg.h"
 #include "vm.h"
 #include <errno.h>
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
 
 void repl_run(void); /* repl.c */
 
@@ -231,6 +235,14 @@ static void usage(FILE *out) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  /* Deterministic LF output for pipes and files (tests, tooling, logs).
+   * A real console keeps the CRT text mode so interactive output gets
+   * proper CRLF rendering. stdin stays in text mode so CRLF line endings
+   * are normalized on input. */
+  if (!_isatty(_fileno(stdout))) _setmode(_fileno(stdout), _O_BINARY);
+  if (!_isatty(_fileno(stderr))) _setmode(_fileno(stderr), _O_BINARY);
+#endif
   if (argc < 2) {
     repl_run();
     return 0;

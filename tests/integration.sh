@@ -4,7 +4,19 @@ set -u
 cd "$(dirname "$0")/.."
 
 POR=./por
+[ -x "$POR" ] || POR=./por.exe   # Windows links produce por.exe
+# portable python (the CRC-corruption step) and a native-friendly temp
+# form for paths embedded inside generated .por sources (MSYS2 converts
+# argv paths itself, but not text inside files)
+PYTHON=${PYTHON:-python3}
+command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 TMP=$(mktemp -d)
+# one path form everywhere: m-form on MSYS2 (native por.exe does not
+# convert env values or text embedded in generated .por sources),
+# unchanged on Linux
+if command -v cygpath >/dev/null 2>&1; then
+  TMP="$(cygpath -m "$TMP")"
+fi
 trap 'rm -rf "$TMP"' EXIT
 pass=0
 fail=0
@@ -165,7 +177,7 @@ $POR dis "$TMP/prog.pbc" > "$TMP/dis.txt" 2>"$TMP/err"
 if [ $? -eq 0 ] && grep -q "square" "$TMP/dis.txt"; then pass=$((pass+1))
 else echo "FAIL pbc-dis: no proto in listing"; fail=$((fail+1)); fi
 # corrupt the CRC and expect rejection
-python3 - "$TMP/prog.pbc" <<'PY'
+"$PYTHON" - "$TMP/prog.pbc" <<'PY'
 import sys
 p = sys.argv[1]
 b = bytearray(open(p, 'rb').read())
