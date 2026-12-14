@@ -62,6 +62,8 @@ jobs:
           echo "::notice::tests/: $(ls -1 tests | tr '\n' ' ')"
           echo "::notice::root binaries: $(ls -1 por* 2>/dev/null | tr '\n' ' ')"
           echo "::notice::PATH=$PATH"
+          echo "::notice::uname=$(uname -s) OS=${OS:-unset}"
+          echo "::notice::link flags: $(make -n por 2>/dev/null | grep -o '\-Wl,--stack,[0-9]*' || echo NO-STACK-FLAG)"
 
       # Each suite runs with its output captured and echoed as ::error::
       # annotations on failure, because raw step logs live on a host this

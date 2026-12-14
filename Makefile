@@ -3,14 +3,17 @@ CC      ?= gcc
 PYTHON  ?= python3
 # Windows (MinGW/MSYS2) links produce .exe; bash will not execute
 # "./tests/unit" when the file on disk is "tests/unit.exe".
-EXEEXT  :=
-ifeq ($(OS),Windows_NT)
-EXEEXT  := .exe
+# Windows detection: the OS env var, or MSYS2/MinGW uname (…_NT-…).
 # Windows threads default to a 1 MB stack; the documented nesting guards
 # (spec section 9: 12000/16000/10000) are tuned against the 8 MB default
-# on POSIX, so reserve the same here or deep inputs overflow the C stack
-# before our own diagnostic can fire.
-LDFLAGS += -Wl,--stack,8388608
+# on POSIX. Reserve 32 MB on Windows so the same thresholds produce the
+# documented diagnostic instead of exhausting the C stack first (the
+# UCRT toolchain's frames run larger than the Linux build's).
+EXEEXT  :=
+IS_WINDOWS := $(filter Windows_NT,$(OS))
+ifneq (,$(IS_WINDOWS)$(findstring _NT,$(shell uname -s 2>/dev/null)))
+EXEEXT  := .exe
+LDFLAGS += -Wl,--stack,33554432
 endif
 CFLAGS  ?= -std=c11 -Wall -Wextra -O2 -g
 CFLAGS  += -Isrc
