@@ -311,5 +311,105 @@ printf 'function twice(n as Int) as Int\n  return n * 2.\nend\n' > "$TMP/pkg/lib
 printf 'use "../pkg/lib/util".\nprint(util.twice(21)).\n' > "$TMP/imp/main.por"
 check "import-parent-por-ext" 0 "42" $POR run "$TMP/imp/main.por"
 
+# --- stdlib edge semantics (spec section 12) -----------------------------
+# Slice clamping, find/count edge cases, sort, higher-order functions,
+# catchable native faults. count("", "") must return instantly (it used
+# to loop forever).
+cat > "$TMP/stdlib_edges.por" <<'EOF'
+use Strings.
+use Collections.
+use Math.
+use Files.
+use Time.
+
+print(Strings.slice("hello", 10, 20)).
+print(Strings.slice("hello", -3, 99)).
+print(Strings.slice("hello", 3, 1)).
+print(Strings.find("hello", "zz")).
+print(Strings.find("hello", "")).
+print(Strings.replace("abc", "", "x")).
+print(Strings.count("abc", "")).
+print(Strings.count("aaa", "aa")).
+print(Strings.join(Strings.split("a,b,c", ","), "|")).
+print(Strings.split("abc", "")).
+print(Strings.capitalize("hi there")).
+print(Strings.reverse("abc")).
+
+print(Collections.sort([3,1,2])).
+print(Collections.reverse([1,2,3])).
+print(Collections.cmp(1, 2)).
+print(Collections.eq("a", "a")).
+print(Collections.sum([1,2,3])).
+print(Collections.map_list([1,2,3], function(x as Int) as Int
+  return x * 2.
+end)).
+print(Collections.filter([1,2,3,4], function(x as Int) as Bool
+  return x / 2 * 2 == x.
+end)).
+print(Collections.reduce([1,2,3], 0, function(a as Int, b as Int) as Int
+  return a + b.
+end)).
+print(Collections.any([1,3], function(x as Int) as Bool
+  return x > 2.
+end)).
+print(Collections.all([1,3], function(x as Int) as Bool
+  return x > 2.
+end)).
+
+print(Math.sign(-2)).
+print(Math.sign(0)).
+print(Math.clamp(5, 1, 3)).
+print(Math.floor(1.9)).
+print(Math.log(Math.exp(2.0))).
+
+attempt
+  let xs be [1, 2].
+  let v be Collections.remove_at(xs, 5).
+rescue e as Error
+  print("caught " + e.message).
+end
+
+attempt
+  let t be Strings.repeat("x", 1000000000).
+rescue e as Error
+  print("caught " + e.message).
+end
+
+attempt
+  let t be Files.read("no-such-file-here-xyz").
+rescue e as Error
+  print("caught " + e.message).
+end
+
+let t0 be Time.clock().
+print(Time.elapsed(t0) >= 0.0).
+EOF
+check "stdlib-edges" 0 "$(printf '\nhello\n\n-1\n0\nabc\n0\n1\na|b|c\n[a, b, c]\nHi there\ncba\n[1, 2, 3]\n[3, 2, 1]\n-1\ntrue\n6\n[2, 4, 6]\n[2, 4]\n6\ntrue\nfalse\n-1\n0\n3.0\n1\n2.0\ncaught list_remove_at: index 5 out of bounds (length 2)\ncaught str_repeat: result too large\ncaught read_file: cannot read \"no-such-file-here-xyz\"\ntrue')" \
+  $POR run "$TMP/stdlib_edges.por"
+
+# --- Files module roundtrip (regression: read_lines used a bare,        ---
+# --- unresolved `split` name, so `use Files.` failed for every program) --
+cat > "$TMP/files.por" <<EOF
+use Files.
+Files.write("$TMP/f.txt", "a\nb\nc").
+print(Files.exists("$TMP/f.txt")).
+print(Files.read_lines("$TMP/f.txt")).
+print(Files.is_file("$TMP/f.txt")).
+print(Files.is_dir("$TMP")).
+Files.append("$TMP/f.txt", "\nd").
+print(len(Files.read_lines("$TMP/f.txt"))).
+Files.mkdir("$TMP/newdir").
+print(Files.is_dir("$TMP/newdir")).
+Files.remove("$TMP/f.txt").
+print(Files.exists("$TMP/f.txt")).
+attempt
+  let t be Files.read("$TMP/missing.txt").
+rescue e as Error
+  print("caught-io").
+end
+EOF
+check "files-roundtrip" 0 "$(printf 'true\n[a, b, c]\ntrue\ntrue\n4\ntrue\nfalse\ncaught-io')" \
+  $POR run "$TMP/files.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

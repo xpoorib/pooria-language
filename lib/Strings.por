@@ -86,6 +86,11 @@ function capitalize(t as Text) as Text
 end
 
 function count(t as Text, sub as Text) as Int
+  # An empty needle would never advance `pos` (and find returns 0 for it),
+  # so it is defined to match nothing: count is 0.
+  if str_length(sub) == 0 then
+    return 0.
+  end
   let n be 0.
   let pos be 0.
   while true do
