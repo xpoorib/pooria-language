@@ -56,6 +56,7 @@ test: por tests/unit tests/pkg
 	./tests/pkg$(EXEEXT)
 	bash tests/integration.sh
 	bash tests/package.sh
+	bash tests/examples.sh
 
 # Reproducible micro-benchmarks (see bench/README.md; measure before
 # optimizing, never quote these as cross-language claims)
@@ -74,6 +75,7 @@ test-asan:
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/pkg$(EXEEXT)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/integration.sh
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/package.sh
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/examples.sh
 	$(MAKE) clean
 	$(MAKE)
 
