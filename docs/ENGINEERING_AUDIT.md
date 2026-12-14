@@ -500,3 +500,101 @@ M-3 fuzzing (Phase 8), M-4 macOS CI + M-5 clang (Phase 9), M-6 docs set
 at `-O1` (benign, default -O2 clean), L-2 bare-name import policy
 (documented), L-3 `npm install` prerequisite (now covered by the CI job
 using `npm ci`).
+
+
+---
+
+# Phase 2 — type system audit (2026-12-14)
+
+Method: spec §5-§7 promises cross-checked against a 51-probe battery
+(valid/invalid programs with expected outcomes), plus runtime probes
+for every static acceptance. Every Phase 0-era assumption about the
+type system was re-verified from source and by execution.
+
+## 2.1 Probe results
+
+46/51 probes matched spec expectations on first run. The six
+deviations classified into three real findings and four probe
+expectation errors (spec checked, compiler correct):
+
+| Probe | Verdict |
+|---|---|
+| `for k in {map}` / `for c in "text"` accepted | **correct** — spec §6.1 allows Map/Text iteration |
+| `t[0]` on Text accepted | **correct** — spec §5.5 allows Text indexing |
+| `a + 2.5` where `a` was inferred `Int` (not `Any`) rejected | **correct** — spec §5.4: mixed Int/Num kinds are errors for statically known operands |
+| `1 == "a"`, `if "text"`, Void-into-Int | **correct** — §5.5/§5.6/§5.3 as written |
+| `let l as List[Int] be [1, 2.5]` accepted | **T-1** — see below |
+| `function even ... odd` (mutual recursion) rejected | **T-2** — fixed |
+| `Any + Num` rejected | **T-3** — fixed (spec §5.3 promised coercion) |
+
+Runtime probes (all spec-conformant): integer overflow, division by
+zero and recursion depth raise clean runtime faults (spec §9);
+`Int`-typed slots receiving `Any`-held `Num` coerce gracefully via
+tagged dispatch; Text indexing returns the character.
+
+## 2.2 Findings and dispositions
+
+### T-1 (high, BREAKING FIX PROPOSED — awaiting approval)
+Mixed list/map literals join to `Any` on any element mismatch, and
+`Any` flows into every type position (spec §5.3 rule 2), so
+`let l as List[Int] be [1, 2.5]` compiles and holds a `Num` at
+runtime. Static contract violated; execution stays memory-safe
+(runtime coercion). Full analysis + three options in
+`docs/DESIGN-generics.md` — **not implemented** because every fix
+changes accept/reject behavior (breaking per mission rules).
+
+### T-2 (high, FIXED): no mutual recursion
+Top-level function signatures were only visible after their
+declaration point, so `even`/`odd` forward references failed with
+"undefined name". Fixed by a hoist pass in `sema_analyze`: type
+declarations (in source order) and function signatures are registered
+before statements run; execution order is unchanged (closures still
+created at their declaration line). Items whose types are not yet
+resolvable (module-qualified names from a later `use`) defer to the
+normal in-order pass — zero behavior change for them. Spec §4.2 now
+documents hoisting, the execution caveat, and the record-order rule.
+
+### T-3 (high, FIXED): `Any` arithmetic/comparison
+Spec §5.3 promises that "a mixed Int/Num pair arriving through `Any`"
+is coerced by arithmetic/comparison, but the checker rejected every
+`Any` operand. Fixed: comparisons accept an `Any` operand (runtime
+validates kinds); arithmetic accepts `Any` with `Int`/`Num`/`Any` and
+is statically `Num` — codegen emits `OP_TONUM` so an all-Int runtime
+pair materializes a `Num` value (`1 as Any + 3` prints `4.0`, not
+`4`), preserving the §5.3 slot discipline. `Any + Text` stays a
+compile error (spec only promises numeric coercion).
+
+## 2.3 Areas audited with no defects found
+
+- Compatibility matrix (nil-only-into-Any, Int→Num widening at
+  annotation/argument/return/field, List/Map covariance per rules 4-5)
+- Inference (§5.4): `let` inference, required parameter/field types,
+  nil-needs-annotation
+- Scope (§5.7): block shadowing, sibling isolation, duplicate
+  declaration errors, closure capture by reference, prelude fallback
+- Records: missing/extra/unknown fields, field-type mismatches,
+  `set` type checking
+- Return/break/continue placement, always-returns analysis, Void
+  rejection in value positions
+- Equality across incompatible types, strict `Bool` conditions (§5.6)
+
+## 2.4 Residual / accepted
+
+- Spec-legal covariance+`Any` unsoundness for non-numeric mixes
+  (`List[Text] ← [1, "s"]`) — documented in the generics proposal.
+- Function *bodies* may not reference top-level `let`s declared after
+  the function (variables are not hoisted — initialization-order
+  semantics; spec §5.7 note follows from §4.2's execution rule).
+- Probe batteries live in `/tmp` (session artifacts); durable coverage
+  is in `tests/unit.c` (425 checks) and `tests/integration.sh`
+  (38 checks).
+
+## 2.5 Evidence (executed)
+
+| Gate | Result |
+|---|---|
+| `make` (gcc -O2) | 0 warnings |
+| `make test` | unit **425/0** (+4), pkg 149/0, integration **38/38** (+2), package 69/69, examples 8/8 |
+| `make test-asan` | exit 0, 0 findings |
+| Phase 1 suite re-run post-refactor | green (hoisting touched sema order; all prior tests pass) |
+| Manual runs | mutual recursion `true/false`; `Any+2.5 → 3.5`, `Any+3 → 4.0`, `Any<10 → true` |

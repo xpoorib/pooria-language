@@ -22,7 +22,7 @@ name. PRs are never merged by the engineer; the owner merges.
 |---|---|---|---|
 | 0 | Baseline audit | **COMPLETED** | `docs/ENGINEERING_AUDIT.md` §Phase 0; merged as PR #7 |
 | 1 | Quality gates & correctness | **PR OPEN** | PR #8; H-1..H-4 + M-1, M-2, M-7 fixed; see audit §Phase 1 |
-| 2 | Type system audit + generics design | NOT STARTED | design proposal first; breaking changes need approval |
+| 2 | Type system audit + generics design | **PR OPEN** | T-2 hoisting + T-3 Any-arithmetic fixed; T-1 in `docs/DESIGN-generics.md` awaiting approval; see audit §Phase 2 |
 | 3 | Compiler backend & bytecode | NOT STARTED | IR/codegen/verification/versioning audit |
 | 4 | `por fmt` formatter | NOT STARTED | golden tests + idempotence required |
 | 5 | LSP + VS Code | NOT STARTED | reuse compiler; no second parser |
@@ -33,6 +33,25 @@ name. PRs are never merged by the engineer; the owner merges.
 | 10 | Package manager & registry | NOT STARTED | no public registry ops without approval |
 | 11 | Documentation & developer experience | NOT STARTED | all doc examples tested automatically |
 | 12 | Self-hosting bootstrap | NOT STARTED | stages 0-4; claim only after reproducible success |
+
+## Phase 2 record
+
+- **Objective:** type-system correctness audit (checking, scope,
+  inference, diagnostics, safety) + versioned generics design.
+- **Fixed:** T-2 mutual recursion (top-level signature hoisting,
+  spec §4.2), T-3 `Any` arithmetic/comparison (spec §5.3, with
+  `OP_TONUM` materialization).
+- **Proposed (breaking, awaiting approval):** T-1 list-literal/variance
+  soundness — `docs/DESIGN-generics.md` (options A/B/C).
+- **Tests:** unit 425/0 (+4), integration 38/38 (+2), ASan clean;
+  51-probe battery classified (46 match, 4 probe-expectation errors,
+  1 pending-approval finding).
+- **Changed files:** `src/sema.c`, `src/codegen.c`, `spec/POORIA.md`,
+  `tests/unit.c`, `tests/integration.sh`, `docs/DESIGN-generics.md`
+  (new), `docs/ENGINEERING_AUDIT.md`.
+- **Known limitations:** variable initialization order (no global
+  hoisting); spec-legal `Any` covariance caveat documented.
+- **Remaining:** PR review/merge; T-1 decision; Phase 3 next.
 
 ## Phase 1 record
 
