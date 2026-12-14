@@ -63,14 +63,25 @@ jobs:
           echo "::notice::root binaries: $(ls -1 por* 2>/dev/null | tr '\n' ' ')"
           echo "::notice::PATH=$PATH"
 
+      # Each suite runs with its output captured and echoed as ::error::
+      # annotations on failure, because raw step logs live on a host this
+      # sandbox cannot reach; annotations come back through the API.
       - name: Language unit tests
-        run: ./tests/unit.exe
+        run: |
+          ./tests/unit.exe > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out
 
       - name: Package unit tests
-        run: ./tests/pkg.exe
+        run: |
+          ./tests/pkg.exe > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out
 
       - name: Integration tests
-        run: bash tests/integration.sh
+        run: |
+          bash tests/integration.sh > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out
 
       - name: Package-manager E2E tests
-        run: bash tests/package.sh
+        run: |
+          bash tests/package.sh > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
+          tail -1 suite.out
