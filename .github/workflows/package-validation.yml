@@ -38,7 +38,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build
-        run: make
+        # `make` alone builds only `por`; this job also runs ./tests/pkg
+        run: make por tests/unit tests/pkg
 
       - name: Package-manager unit tests (format + safety rules)
         run: ./tests/pkg

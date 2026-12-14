@@ -14,12 +14,14 @@
 
 typedef struct CompileSession {
   Arena a;
+  Arena a_round;      /* per-snippet AST arena: reset by cs_end_round so a
+                         long REPL session grows only with declarations */
   DiagList errs;
   Image img;
   Vec modules;        /* ModuleInfo* in registration (init) order */
   Vec loading;        /* char* keys currently being compiled (cycles) */
-  Vec sources;        /* Source* owned by this session (freed in cs_free);
-                         diagnostics and AST nodes reference source names */
+  Vec sources;        /* Source* owned by this session; cs_end_round drops
+                         them once a snippet's diagnostics are done */
   int entry_module;   /* index of the main module (-1 yet) */
   int next_global;    /* REPL: next free global slot of the main module */
   char *from_dir;     /* directory for resolving relative imports */
@@ -29,6 +31,13 @@ typedef struct CompileSession {
 void cs_init(CompileSession *cs);
 void cs_free(CompileSession *cs);
 void cs_clear_errors(CompileSession *cs);
+
+/* End one REPL snippet round: clear diagnostics, release the round's
+ * source texts and reset the per-round AST arena. Persistent state
+ * (symbols, globals, image) lives in `a` and is untouched. Dead AST
+ * nodes from earlier rounds may reference released source names; they
+ * are never read again. */
+void cs_end_round(CompileSession *cs);
 
 /* Compile a complete program from a file. Returns &cs->img (verified)
  * or NULL with diagnostics in cs->errs and *err set. */

@@ -7,6 +7,7 @@
 void cs_init(CompileSession *cs) {
   memset(cs, 0, sizeof *cs);
   arena_init(&cs->a);
+  arena_init(&cs->a_round);
   diags_init(&cs->errs);
   image_init(&cs->img);
   vec_init(&cs->modules);
@@ -23,6 +24,7 @@ void cs_free(CompileSession *cs) {
   vec_free(&cs->modules);
   vec_free(&cs->loading);
   arena_free(&cs->a);         /* AST nodes reference source names too */
+  arena_free(&cs->a_round);
   for (int i = 0; i < cs->sources.len; i++)
     source_free((Source *)cs->sources.items[i]);
   vec_free(&cs->sources);
@@ -37,6 +39,15 @@ static Source *own_source(CompileSession *cs, Source *s) {
 }
 
 void cs_clear_errors(CompileSession *cs) { diags_free(&cs->errs); }
+
+void cs_end_round(CompileSession *cs) {
+  diags_free(&cs->errs);      /* round diagnostics already printed */
+  for (int i = 0; i < cs->sources.len; i++)
+    source_free((Source *)cs->sources.items[i]);
+  cs->sources.len = 0;
+  arena_free(&cs->a_round);   /* dead AST nodes; never read again */
+  arena_init(&cs->a_round);
+}
 
 /* ---- helpers ---------------------------------------------------------- */
 
@@ -375,7 +386,7 @@ static ModuleInfo *compile_unit(CompileSession *cs, Source *src, const char *key
   vec_push(&cs->loading, (void *)key);
 
   Parser p;
-  parser_init(&p, src, &cs->a, &cs->errs);
+  parser_init(&p, src, &cs->a_round, &cs->errs);
   Node *prog = parse_program(&p);
   if (!prog) {
     if (cs->loading.len > 0) cs->loading.len--;

@@ -536,6 +536,49 @@ static void test_type_compat(void) {
   arena_free(&a);
 }
 
+/* REPL sessions keep one CompileSession alive: each finished snippet must
+ * release its sources and round arena (bounded growth) while declarations,
+ * globals and function signatures stay resolvable — including diagnostics
+ * that print copied signature names after the round arena is gone. */
+static void test_repl_session_bounded(void) {
+  CompileSession cs;
+  cs_init(&cs);
+  char *err = NULL;
+  for (int i = 0; i < 64; i++) {
+    char src[128];
+    snprintf(src, sizeof src,
+             "function rf%d(x as Int) as Int\n return x + %d.\nend\n"
+             "let rv%d be rf%d(%d).\n",
+             i, i, i, i, i);
+    Image *im = cs_compile_snippet(&cs, src, &err);
+    CHECK(im != NULL, "snippet %d compiles: %s", i, err ? err : "?");
+    free(err);
+    err = NULL;
+    if (!im) break;
+    cs_end_round(&cs);
+    CHECK(cs.sources.len == 0, "snippet %d: sources released (%d left)",
+          i, cs.sources.len);
+    CHECK(cs.a_round.head == NULL, "snippet %d: round arena reset", i);
+  }
+  /* persistent state survives reclamation */
+  Image *im = cs_compile_snippet(&cs, "rv63 + rf63(1).\n", &err);
+  CHECK(im != NULL, "later snippet sees earlier declarations: %s",
+        err ? err : "?");
+  free(err);
+  err = NULL;
+  cs_end_round(&cs);
+  /* a diagnostic issued after reclamation reads the copied sig name —
+   * under ASan this fails if sig->name still pointed into the AST */
+  im = cs_compile_snippet(&cs, "rf63(1, 2).\n", &err);
+  CHECK(im == NULL, "arity error still detected after reclamation");
+  CHECK(err != NULL && strstr(err, "rf63") != NULL,
+        "error names the function: %s", err ? err : "?");
+  free(err);
+  err = NULL;
+  cs_end_round(&cs);
+  cs_free(&cs);
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -547,6 +590,7 @@ int main(void) {
   test_parse_multi_error();
   test_parse_control();
   test_pbc_negative();
+  test_repl_session_bounded();
   test_sema_ok();
   test_sema_errors();
   test_sema_closures();

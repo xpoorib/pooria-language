@@ -61,7 +61,7 @@ void repl_run(void) {
     }
     if (only_whitespace(prog)) { prog[0] = 0; continue; }
 
-    cs_clear_errors(&cs);
+    cs_end_round(&cs);
     free(last_err);
     last_err = NULL;
     Image *im = cs_compile_snippet(&cs, prog, &last_err);

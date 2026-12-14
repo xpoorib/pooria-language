@@ -88,3 +88,41 @@ jobs:
         run: |
           bash tests/package.sh > suite.out 2>&1 || { sed 's/^/::error::/' suite.out; exit 1; }
           tail -1 suite.out
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # extension tests execute the real compiler (compiler.test.ts
+      # asserts the binary exists)
+      - name: Build compiler
+        run: make
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: vscode/package-lock.json
+
+      - name: Install
+        working-directory: vscode
+        run: npm ci
+
+      # the extension ships generated copies of the stdlib; they must
+      # match what gen:stdlib produces from lib/*.por (pretest regenerates
+      # them locally, which previously hid committed drift)
+      - name: Generated stdlib fixtures in sync
+        run: |
+          cd vscode
+          npm run gen:stdlib
+          cd ..
+          if ! git diff --exit-code -- vscode/lib; then
+            echo "::error::vscode/lib is stale - run 'cd vscode && npm run gen:stdlib' and commit the result"
+            exit 1
+          fi
+
+      - name: Extension tests
+        working-directory: vscode
+        run: npm test

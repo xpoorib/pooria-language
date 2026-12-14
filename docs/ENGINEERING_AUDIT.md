@@ -414,3 +414,89 @@ in earlier addenda.
 - README lacks an Installation section (mission Phase 11).
 - No CHANGELOG/versioning policy document yet (ROADMAP has a Versioning sketch).
 - All other README/ROADMAP/spec claims re-verified against source this round (tests counts, package commands, limits, stubs) and match.
+
+
+---
+
+# Phase 1 — quality gates and correctness (2026-12-14) — PR #8
+
+All Phase 0 findings re-verified by reproduction before fixing
+(rule: never assume an audit finding is still valid). Findings
+closed: H-1, H-2, H-3, H-4, M-1, M-2, M-7.
+
+## 1.1 Verified reproductions
+
+| Finding | Reproduction |
+|---|---|
+| H-1 | README ```pooria block → `por check` exit 1, `line 15: unexpected 'end'` |
+| H-2 | `por check examples/fizzbuzz.por` exit 1, same diagnostic |
+| H-3 | `spec/POORIA.md` line 345 (chain, one `end`) vs line 564 (recursive, per-level `end`) |
+| H-4 | `make` then `./tests/pkg` → 127 (Makefile `all: por` builds no test binary) |
+| M-1 | no workflow/Makefile target compiles `examples/` |
+| M-2 | no workflow mentions `npm`/`vscode` |
+| M-7 | `src/repl.c` held one CompileSession: every snippet's `Source` and AST arena lived until exit |
+
+## 1.2 Fixes
+
+- **H-1/H-2/H-3 (docs + spec, no parser change):** README snippet and
+  `examples/fizzbuzz.por` rewritten in chain form; §11 EBNF line 564
+  aligned to the §6 chain grammar (the form the parser implements and
+  §1.1 uses); new §6 prose documents that `else` directly followed by
+  `if` — across line breaks — is a chain link sharing one `end`, so an
+  else block cannot begin with a nested `if`. **Compatibility:** zero
+  semantic change; previously "valid-looking" nested writes were already
+  rejected by the compiler, so no working program changes meaning.
+- **H-4:** `package-validation.yml` build step now
+  `make por tests/unit tests/pkg`.
+- **M-1:** new `tests/examples.sh` — every `examples/*.por` must
+  `check` and `run`, FizzBuzz output sanity, and the README opening
+  snippet must compile; wired into `make test` and `make test-asan`.
+- **M-2:** new `vscode` CI job (`npm ci`, `npm test`) plus a
+  **generated-stdlib sync check**: `npm run gen:stdlib` then
+  `git diff --exit-code -- vscode/lib` fails the job if committed
+  fixtures drift from `lib/*.por`.
+- **M-7 (REPL session growth):**
+  - `CompileSession.a_round`: parser ASTs now allocate in a per-round
+    arena; `cs_end_round()` frees diagnostics, releases every owned
+    `Source` and resets the round arena after each snippet. Persistent
+    state (symbols, globals, image) stays in `a`.
+  - `sema.c`: the two `FuncSig.name` sites that pointed into AST nodes
+    now `arena_strdup` (null-safe: anonymous function expressions keep
+    `NULL` names as before) — found by the new test, which crashed the
+    first implementation exactly there under ASan.
+  - Invariant (documented in `compile.h`): dead AST nodes from earlier
+    rounds may reference released source names but are never read again.
+  - **Residual (accepted, documented):** rounds whose sema *fails* leave
+    rolled-back symbol garbage in the persistent arena — small, only on
+    error, not reset without a transactional-arena redesign.
+
+## 1.3 Regression tests added
+
+- `test_repl_session_bounded` (unit, +195 checks): 64 declaration
+  rounds assert `sources.len == 0` and `a_round.head == NULL` after
+  every round, then prove later snippets still resolve earlier
+  functions/globals, and issue an **arity diagnostic after
+  reclamation** that prints the copied signature name (ASan fails the
+  old behavior).
+- `tests/examples.sh` (8 checks) — examples + README gate.
+- Manual REPL smoke: 1000 rounds, multiline input, error recovery,
+  post-reclamation arity error (`function 'addx' expects 1 argument
+  but got 2`), `:q` — exit 0.
+
+## 1.4 Evidence (all executed)
+
+| Gate | Result |
+|---|---|
+| `make` (gcc 12.2, -O2) | 0 warnings |
+| `make test` | unit **421/0**, pkg **149/0**, integration **36/36**, package **69/69**, examples **8/8** |
+| `make test-asan` | exit 0, 0 findings (leak detection on) |
+| `vscode/ npm test` | 89 passing |
+| Workflow YAML | all 4 workflows parse; `ci.yml` jobs: build-and-test, asan, windows, **vscode** |
+
+## 1.5 Remaining open from Phase 0 (not Phase 1 scope)
+
+M-3 fuzzing (Phase 8), M-4 macOS CI + M-5 clang (Phase 9), M-6 docs set
+(Phase 11), M-8 Windows http CI coverage (Phase 9), L-1/-Wformat-truncation
+at `-O1` (benign, default -O2 clean), L-2 bare-name import policy
+(documented), L-3 `npm install` prerequisite (now covered by the CI job
+using `npm ci`).
