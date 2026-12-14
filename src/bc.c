@@ -51,7 +51,7 @@ const char *op_name(OpCode op) {
   return OP_NAMES[op];
 }
 
-void image_init(Image *im) { memset(im, 0, sizeof *im); }
+void image_init(Image *im) { memset(im, 0, sizeof *im); vec_init(&im->owned); }
 
 void image_free(Image *im) {
   for (int i = 0; i < im->n_consts; i++) free(im->consts[i].s);
@@ -73,5 +73,7 @@ void image_free(Image *im) {
   free(im->records);
   for (int i = 0; i < im->n_modules; i++) free(im->modules[i].global_names);
   free(im->modules);
+  for (int i = 0; i < im->owned.len; i++) free(im->owned.items[i]);
+  vec_free(&im->owned);
   memset(im, 0, sizeof *im);
 }

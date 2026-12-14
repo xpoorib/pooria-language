@@ -285,8 +285,14 @@ static int capture_into(Sema *s, Binding *b, int depth) {
     if (src_index < 0) return -1;
   }
   if (fi->n_caps == fi->cap_caps) {
-    fi->cap_caps = fi->cap_caps ? fi->cap_caps * 2 : 8;
-    fi->caps = por_realloc(fi->caps, sizeof(Capture) * (size_t)fi->cap_caps);
+    /* FuncInfo lives in the arena — grow its capture list there too, so the
+     * session's arena_free releases everything (no stray heap pointers). */
+    int newcap = fi->cap_caps ? fi->cap_caps * 2 : 8;
+    Capture *q = arena_alloc(A(s), sizeof(Capture) * (size_t)newcap);
+    if (fi->caps)
+      memcpy(q, fi->caps, sizeof(Capture) * (size_t)fi->n_caps);
+    fi->caps = q;
+    fi->cap_caps = newcap;
   }
   Capture *c = &fi->caps[fi->n_caps++];
   c->is_upval = src_is_upval;

@@ -10,6 +10,7 @@ void cs_init(CompileSession *cs) {
   image_init(&cs->img);
   vec_init(&cs->modules);
   vec_init(&cs->loading);
+  vec_init(&cs->sources);
   cs->entry_module = -1;
   cs->next_global = POR_N_PRELUDE;
   cs->from_dir = por_strdup(".");
@@ -17,12 +18,21 @@ void cs_init(CompileSession *cs) {
 
 void cs_free(CompileSession *cs) {
   image_free(&cs->img);
-  diags_free(&cs->errs);
+  diags_free(&cs->errs);      /* stops using source-name pointers */
   vec_free(&cs->modules);
   vec_free(&cs->loading);
-  arena_free(&cs->a);
+  arena_free(&cs->a);         /* AST nodes reference source names too */
+  for (int i = 0; i < cs->sources.len; i++)
+    source_free((Source *)cs->sources.items[i]);
+  vec_free(&cs->sources);
   free(cs->from_dir);
   memset(cs, 0, sizeof *cs);
+}
+
+/* Track a Source so its name/text outlive diagnostics and the AST. */
+static Source *own_source(CompileSession *cs, Source *s) {
+  vec_push(&cs->sources, s);
+  return s;
 }
 
 void cs_clear_errors(CompileSession *cs) { diags_free(&cs->errs); }
@@ -188,6 +198,7 @@ static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
     if (!file_text) {
       diags_add(&cs->errs, NULL, line, col, "cannot load module \"%s\"", path);
       free(resolved);
+      free(cand);
       return NULL;
     }
     key = cand;
@@ -227,10 +238,12 @@ static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
     display = display_buf;
   }
 
-  Source *src = source_from_string(src_name ? src_name : key, src_text);
+  Source *src = own_source(cs, source_from_string(src_name ? src_name : key, src_text));
   free(file_text);
   free(src_name);
-  ModuleInfo *m = compile_unit(cs, src, key, display, dir_of(src->name), NULL);
+  char *dir = dir_of(src->name);
+  ModuleInfo *m = compile_unit(cs, src, key, display, dir, NULL);
+  free(dir);
   free(key);
   return m;
 }
@@ -340,7 +353,7 @@ Image *cs_compile_file(CompileSession *cs, const char *path, char **err) {
     snprintf(*err, 128, "cannot read '%s'", path);
     return NULL;
   }
-  Source *src = source_from_string(name, text);
+  Source *src = own_source(cs, source_from_string(name, text));
   free(text);
   free(name);
   char *dir = dir_of(path);
@@ -358,7 +371,7 @@ Image *cs_compile_file(CompileSession *cs, const char *path, char **err) {
 Image *cs_compile_string(CompileSession *cs, const char *name,
                          const char *source, char **err) {
   *err = NULL;
-  Source *src = source_from_string(name, source);
+  Source *src = own_source(cs, source_from_string(name, source));
   char *key = por_strdup(name);
   ModuleInfo *mod = compile_unit(cs, src, key, "main", cs->from_dir, NULL);
   free(key);
@@ -376,7 +389,7 @@ Image *cs_compile_snippet(CompileSession *cs, const char *source, char **err) {
   if (cs->entry_module >= 0)
     main_mod = cs->modules.items[0]; /* main is registered first */
 
-  Source *src = source_from_string("<repl>", source);
+  Source *src = own_source(cs, source_from_string("<repl>", source));
   char *key = por_strdup("<repl>");
   if (!main_mod) {
     main_mod = compile_unit(cs, src, key, "repl", cs->from_dir, NULL);

@@ -711,6 +711,14 @@ void parser_init(Parser *p, const Source *src, Arena *a, DiagList *errs) {
   p->cur = lexer_next(&p->lx);
 }
 
+/* The parser owns its current token; release it when parsing is done so
+ * error exits (which stop mid-file with a live token) do not leak. */
+static void parser_finish(Parser *p) {
+  token_free(&p->cur);
+  memset(&p->cur, 0, sizeof p->cur);
+  p->cur.kind = TK_EOF;
+}
+
 Node *parse_program(Parser *p) {
   Node *prog = node_new(p->a, N_PROGRAM, 1, 1, p->src->name);
   while (!p->panic && !check(p, TK_EOF)) {
@@ -722,21 +730,25 @@ Node *parse_program(Parser *p) {
     if (!item) break;
     list_push(p, &prog->items, &prog->n_items, item);
   }
+  parser_finish(p);
   if (p->panic) return NULL;
   return prog;
 }
 
 Node *parse_expression(Parser *p) {
   Node *e = parse_expr(p);
-  if (p->panic) return NULL;
+  if (p->panic) { parser_finish(p); return NULL; }
   if (!check(p, TK_DOT_END)) {
     perr(p, "expected '.' after expression");
+    parser_finish(p);
     return NULL;
   }
   advance(p);
   if (!check(p, TK_EOF)) {
     perr(p, "unexpected %s after expression", token_kind_name(p->cur.kind));
+    parser_finish(p);
     return NULL;
   }
+  parser_finish(p);
   return e;
 }
