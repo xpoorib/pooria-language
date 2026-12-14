@@ -302,7 +302,8 @@ int main(int argc, char **argv) {
   if (strcmp(cmd, "validate") == 0) return cmd_validate(argc - 2, argv + 2);
   if (strcmp(cmd, "fmt") == 0 || strcmp(cmd, "test") == 0 ||
       strcmp(cmd, "pkg") == 0 || strcmp(cmd, "dbg") == 0 ||
-      strcmp(cmd, "lsp") == 0) {
+      strcmp(cmd, "lsp") == 0 || strcmp(cmd, "lint") == 0 ||
+      strcmp(cmd, "doc") == 0 || strcmp(cmd, "clean") == 0) {
     fprintf(stderr, "por %s: not available in this release (see ROADMAP.md)\n", cmd);
     return 2;
   }
