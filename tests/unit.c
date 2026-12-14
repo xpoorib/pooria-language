@@ -6,6 +6,8 @@
 #include "ast.h"
 #include "compile.h"
 #include "bc.h"
+#include "value.h"
+#include "vm.h"
 
 static int failures = 0, checks = 0;
 
@@ -596,6 +598,214 @@ static void test_repl_session_bounded(void) {
   cs_free(&cs);
 }
 
+/* ---- runtime hardening regressions (Phase 3 audit) ------------------- */
+
+/* Malformed-image builders: hand-built Images that must be rejected by
+ * pbc_load's verifier, never crash the loader or the VM. */
+static Image *build_image(void (*fill)(Image *)) {
+  Image *im = malloc(sizeof(Image));
+  image_init(im);
+  fill(im);
+  return im;
+}
+
+static void fill_closure_nc_mismatch(Image *im) {
+  im->n_protos = 2;
+  im->protos = calloc(2, sizeof(Proto));
+  Proto *p0 = &im->protos[0];
+  p0->name = "init";
+  p0->arity = 0;
+  p0->n_upvals = 0;
+  p0->max_locals = 4;
+  /* make_closure(proto1, nc=0) but proto1 declares 1 upvalue:
+   * without the verifier check the VM would index cells[0] of a
+   * zero-length array */
+  static uint8_t code0[] = {OP_MAKE_CLOSURE, 1, 0, 0, OP_POP, OP_PUSH_NIL,
+                            OP_RET};
+  p0->code = malloc(sizeof code0);
+  memcpy(p0->code, code0, sizeof code0);
+  p0->code_len = (int)sizeof code0;
+  Proto *p1 = &im->protos[1];
+  p1->name = "child";
+  p1->arity = 0;
+  p1->n_upvals = 1;
+  p1->max_locals = 2;
+  static uint8_t code1[] = {OP_PUSH_NIL, OP_RET};
+  p1->code = malloc(sizeof code1);
+  memcpy(p1->code, code1, sizeof code1);
+  p1->code_len = (int)sizeof code1;
+  im->n_modules = 1;
+  im->modules = calloc(1, sizeof(ModuleDef));
+  im->modules[0].name = "m";
+  im->modules[0].init_proto = 0;
+  im->modules[0].n_globals = 0;
+  im->entry_module = 0;
+  im->entry_proto = 0;
+}
+
+static void fill_init_upvalues(Image *im) {
+  im->n_protos = 1;
+  im->protos = calloc(1, sizeof(Proto));
+  Proto *p0 = &im->protos[0];
+  p0->name = "init";
+  p0->arity = 0;
+  p0->n_upvals = 1; /* run_init builds the closure with zero cells */
+  p0->max_locals = 4;
+  static uint8_t code0[] = {OP_PUSH_NIL, OP_RET};
+  p0->code = malloc(sizeof code0);
+  memcpy(p0->code, code0, sizeof code0);
+  p0->code_len = (int)sizeof code0;
+  im->n_modules = 1;
+  im->modules = calloc(1, sizeof(ModuleDef));
+  im->modules[0].name = "m";
+  im->modules[0].init_proto = 0;
+  im->modules[0].n_globals = 0;
+  im->entry_module = 0;
+  im->entry_proto = 0;
+}
+
+static void fill_frame_stack_bomb(Image *im) {
+  im->n_protos = 1;
+  im->protos = calloc(1, sizeof(Proto));
+  Proto *p0 = &im->protos[0];
+  p0->name = "init";
+  p0->arity = 0;
+  p0->n_upvals = 0;
+  p0->max_locals = 65535; /* every frame reserves 65536 slots */
+  /* make_closure(self); call 0; pop; jmp back — recursion grows the
+   * frame reservation by 64K slots per level; setup_frame must raise a
+   * graceful stack fault at VM_STACK_MAX instead of exhausting memory */
+  static uint8_t code0[] = {
+      OP_MAKE_CLOSURE, 0, 0, 0, OP_CALL, 0, OP_POP, OP_JMP,
+      (uint8_t)(-12 & 0xFF), 0xFF, 0xFF, 0xFF};
+  p0->code = malloc(sizeof code0);
+  memcpy(p0->code, code0, sizeof code0);
+  p0->code_len = (int)sizeof code0;
+  im->n_modules = 1;
+  im->modules = calloc(1, sizeof(ModuleDef));
+  im->modules[0].name = "m";
+  im->modules[0].init_proto = 0;
+  im->modules[0].n_globals = 0;
+  im->entry_module = 0;
+  im->entry_proto = 0;
+}
+
+static void expect_image_reject(void (*fill)(Image *), const char *label,
+                                const char *needle) {
+  Image *im = build_image(fill);
+  size_t len = 0;
+  uint8_t *data = pbc_serialize(im, &len);
+  CHECK(data != NULL, "%s: serialize failed", label);
+  image_free(im);
+  free(im);
+  if (!data) return;
+  expect_pbc_reject(data, len, label, needle);
+  free(data);
+}
+
+static void test_runtime_hardening(void) {
+  /* (a) closure capture count must match the child proto's upvalues */
+  expect_image_reject(fill_closure_nc_mismatch, "closure-nc-mismatch",
+                      "captures");
+
+  /* (b) module init protos must not capture upvalues */
+  expect_image_reject(fill_init_upvalues, "init-upvalues",
+                      "captures upvalues");
+
+  /* (c) nested huge frames: graceful fault, not OOM or segfault */
+  {
+    Image *im = build_image(fill_frame_stack_bomb);
+    char *err = NULL;
+    VM *vm = vm_create(im, &err);
+    CHECK(vm != NULL, "frame-bomb vm_create: %s", err ? err : "?");
+    if (vm) {
+      char *rerr = NULL;
+      int rc = vm_run_program(vm, &rerr);
+      CHECK(rc != 0, "frame-bomb: recursion must fault, not succeed");
+      CHECK(rerr && strstr(rerr, "stack") != NULL,
+            "frame-bomb: expected a graceful stack fault, got '%s'",
+            rerr ? rerr : "(null)");
+      free(rerr);
+      vm_destroy(vm);
+    } else {
+      free(err);
+    }
+    image_free(im);
+    free(im);
+  }
+
+  /* (d) the collector actually frees unrooted objects and keeps roots */
+  {
+    CompileSession cs;
+    cs_init(&cs);
+    char *err = NULL;
+    Image *im = cs_compile_string(&cs, "<gc-test>", "print(1).\n", &err);
+    CHECK(im != NULL, "gc base compile: %s", err ? err : "?");
+    if (im) {
+      VM *vm = vm_create(im, &err);
+      CHECK(vm != NULL, "gc vm_create: %s", err ? err : "?");
+      if (vm) {
+        size_t base = vm->bytes_alloc;
+        for (int i = 0; i < 5000; i++) str_new(vm, "garbage", 7);
+        CHECK(vm->bytes_alloc > base + 100000,
+              "gc: garbage should be accounted (%zu vs %zu)",
+              vm->bytes_alloc, base);
+        gc_collect(vm);
+        CHECK(vm->bytes_alloc <= base + 64,
+              "gc: unrooted garbage not freed (bytes=%zu base=%zu)",
+              vm->bytes_alloc, base);
+
+        Str *rooted = str_new(vm, "keepme", 6);
+        vm_push(vm, val_obj((Obj *)rooted));
+        for (int i = 0; i < 1000; i++) str_new(vm, "more", 4);
+        gc_collect(vm);
+        Value back = vm_pop(vm);
+        CHECK(is_obj(back, OBJ_STR) && ((Str *)back.o)->len == 6 &&
+                  memcmp(((Str *)back.o)->bytes, "keepme", 6) == 0,
+              "gc: rooted object was collected or corrupted");
+        vm_destroy(vm);
+      }
+      /* im is session-owned (cs_free releases it) */
+    }
+    cs_free(&cs);
+  }
+
+  /* (e) map probes terminate on a table with no empty slots */
+  {
+    CompileSession cs;
+    cs_init(&cs);
+    char *err = NULL;
+    Image *im = cs_compile_string(&cs, "<map-test>", "print(1).\n", &err);
+    if (im) {
+      VM *vm = vm_create(im, &err);
+      if (vm) {
+        Map *m = map_new(vm, 0); /* cap 8 */
+        vm_push(vm, val_obj((Obj *)m));
+        for (int i = 0; i < m->cap; i++) m->state[i] = 2; /* all tombstones */
+        m->len = 0;
+        Value out;
+        CHECK(map_get(m, val_int(99), &out) == 0,
+              "map: get on tombstone-only table must terminate");
+        map_set(vm, m, val_int(1), val_int(10));
+        CHECK(!vm->has_error && m->len == 1,
+              "map: set on tombstone-only table must terminate");
+        CHECK(map_delete(m, val_int(2)) == 0,
+              "map: delete of absent key must terminate");
+        CHECK(map_delete(m, val_int(1)) == 1 && m->len == 0,
+              "map: delete of present key");
+        map_set(vm, m, val_int(3), val_int(30));
+        CHECK(m->len == 1, "map: reinsert after delete-all");
+        vm_pop(vm);
+        vm_destroy(vm);
+      }
+      /* im is session-owned (cs_free releases it) */
+    } else {
+      CHECK(0, "map base compile: %s", err ? err : "?");
+    }
+    cs_free(&cs);
+  }
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -607,6 +817,7 @@ int main(void) {
   test_parse_multi_error();
   test_parse_control();
   test_pbc_negative();
+  test_runtime_hardening();
   test_repl_session_bounded();
   test_sema_ok();
   test_sema_errors();

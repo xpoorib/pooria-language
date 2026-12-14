@@ -32,6 +32,7 @@ typedef enum {
 struct Obj {
   uint8_t kind;
   uint8_t marked;
+  size_t size;   /* exact gc_alloc size, for exact sweep accounting */
   Obj *next;
 };
 

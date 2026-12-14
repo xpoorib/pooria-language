@@ -137,6 +137,18 @@ static void print_trace(VM *vm, FILE *out) {
 /* ================= calls =============================================== */
 
 static void setup_frame(VM *vm, int callee_idx, Closure *cl) {
+  Proto *proto = &vm->im->protos[cl->proto_idx];
+  /* bound the local-slot reservation: a verified image may request up to
+   * 65535 locals per frame; nested frames must not grow the stack past
+   * VM_STACK_MAX (memory-exhaustion guard for crafted bytecode) */
+  int need = callee_idx + 1 + proto->max_locals;
+  if (need > (int)VM_STACK_MAX) {
+    vm->top = callee_idx; /* drop the callee/args */
+    vm_raise_msg(vm, "fault",
+                 "frame for '%s' needs %d stack slots (limit %d)",
+                 proto->name ? proto->name : "?", need, VM_STACK_MAX);
+    return;
+  }
   if (vm->nframes >= VM_MAX_FRAMES) {
     vm->top = callee_idx; /* drop the callee/args */
     vm_raise_msg(vm, "fault", "call stack overflow (limit %d)", VM_MAX_FRAMES);
@@ -146,7 +158,6 @@ static void setup_frame(VM *vm, int callee_idx, Closure *cl) {
     vm->frames_cap *= 2;
     vm->frames = por_realloc(vm->frames, sizeof(Frame) * (size_t)vm->frames_cap);
   }
-  Proto *proto = &vm->im->protos[cl->proto_idx];
   Frame *f = &vm->frames[vm->nframes++];
   f->proto = proto;
   f->cl = cl;
@@ -158,9 +169,9 @@ static void setup_frame(VM *vm, int callee_idx, Closure *cl) {
   f->ntries = 0;
   /* reserve the local-slot region so expression temporaries never collide
    * with locals; zero it (nil) for GC safety */
-  int need = f->base + proto->max_locals;
   if (need > vm->stack_cap) {
     while (vm->stack_cap < need) vm->stack_cap *= 2;
+    if ((unsigned)vm->stack_cap > VM_STACK_MAX) vm->stack_cap = VM_STACK_MAX;
     vm->stack = por_realloc(vm->stack, sizeof(Value) * (size_t)vm->stack_cap);
   }
   for (int i = vm->top; i < need; i++) vm->stack[i] = val_nil();
@@ -199,8 +210,8 @@ static int run(VM *vm) {
 
     Frame *f = &vm->frames[vm->nframes - 1];
     Proto *pr = f->proto;
-    if (f->ip >= pr->code_len) {
-      vm_raise_msg(vm, "fault", "internal: fell off end of proto '%s'", pr->name);
+    if (f->ip < 0 || f->ip >= pr->code_len) {
+      vm_raise_msg(vm, "fault", "internal: instruction pointer out of range");
       continue;
     }
     uint8_t op = pr->code[f->ip++];
@@ -332,6 +343,7 @@ static int run(VM *vm) {
           /* both operands remain reachable below: re-push for GC safety */
           push(vm, a); push(vm, b);
           Str *r = str_concat(vm, (Str *)a.o, (Str *)b.o);
+          if (!r) break; /* fault raised; a and b stay on the stack */
           vm->top -= 2;
           push(vm, val_obj((Obj *)r));
         } else if (numeric_pair(a, b)) {
@@ -581,6 +593,11 @@ static int run(VM *vm) {
         uint8_t nc = rd_u8(vm);
         if (pidx >= vm->im->n_protos) {
           vm_raise_msg(vm, "fault", "internal: bad proto index in make_closure");
+          break;
+        }
+        if (nc != vm->im->protos[pidx].n_upvals) {
+          /* otherwise cells[] would be indexed past its end */
+          vm_raise_msg(vm, "fault", "internal: closure capture count mismatch");
           break;
         }
         Closure *cl = closure_new(vm, pidx, f->mod, nc);
@@ -1003,6 +1020,12 @@ static int run_init(VM *vm, int module_idx, int proto_idx, char **err) {
   Proto *p = &vm->im->protos[proto_idx];
   if (p->arity != 0) {
     *err = por_strdup("internal: module init proto takes arguments");
+    return -1;
+  }
+  if (p->n_upvals != 0) {
+    /* run_init builds the closure with zero cells; upvalue access would
+     * index past the end of the cells array */
+    *err = por_strdup("internal: module init proto captures upvalues");
     return -1;
   }
   Closure *cl = closure_new(vm, proto_idx, m, 0);

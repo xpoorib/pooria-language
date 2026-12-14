@@ -164,6 +164,23 @@ check "undef-name" 1 "(ignore)" $POR check "$TMP/bad2.por"
 if grep -q "undefined name" "$TMP/err"; then pass=$((pass+1)); else
   echo "FAIL undef-name: wrong diagnostic"; fail=$((fail+1)); fi
 
+# --- cyclic value printing (Phase 3: was a SIGSEGV) ---------------------
+cat > "$TMP/cycle.por" <<'EOF'
+use Collections.
+let l be [].
+Collections.push(l, l).
+print("built").
+print(l).
+EOF
+if $POR run "$TMP/cycle.por" > "$TMP/cyc.out" 2>&1 \
+   && grep -q "^built$" "$TMP/cyc.out" \
+   && grep -q "\.\.\." "$TMP/cyc.out"; then
+  pass=$((pass+1))
+else
+  echo "FAIL cycle-print: expected bounded output, got:"; cat "$TMP/cyc.out"
+  fail=$((fail+1))
+fi
+
 # --- .pbc build / verify / run / dis ------------------------------------
 cat > "$TMP/prog.por" <<'EOF'
 function square(n as Int) as Int
