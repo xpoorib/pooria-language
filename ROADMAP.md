@@ -61,8 +61,8 @@ compiler builds the POORIA compiler, which then rebuilds itself.)
 | package manager | ✅ shipped — `por init/install/remove/update/list/search/info/verify/publish/validate`, `pooria.lock`, SHA-256 integrity, offline cache, configurable/local registry (docs/package-manager.md) |
 | cross-platform CI | ✅ shipped — Ubuntu (incl. ASan/UBSan) and Windows (MSYS2 UCRT64) jobs both build and pass all four suites on every push/PR |
 | debugger | planned — needs DWARF-like line tables in `.pbc` (line tables already exist) |
-| language server | planned — depends on a stable AST/diagnostics API |
-| VS Code extension | planned — LSP client once the server exists |
+| language server | partial — the VS Code extension ships its own tested TS LSP server; a standalone `por lsp` binary (reusing the C compiler) is planned |
+| VS Code extension | ✅ shipped — grammar, diagnostics (via `por check`), completion, hover, definition/references, snippets; 89 tests in CI (debugger integration pending) |
 | networking stdlib module | planned — spec §10 reserves it |
 
 ## Versioning
