@@ -50,5 +50,5 @@ function list(path as Text) as List[Any]
 end
 
 function read_lines(path as Text) as List[Any]
-  return split(read_file(path), "\n").
+  return Strings.split(read_file(path), "\n").
 end
