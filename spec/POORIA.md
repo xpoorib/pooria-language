@@ -277,6 +277,11 @@ type := "Int" | "Num" | "Bool" | "Text" | "Void" | "Nil"
 `nil` is `Nil`, `[1,2]` is `List[Int]`, `[]` is `List[Any]`,
 `{"a": 1}` is `Map[Text, Int]`.
 
+Element (and key/value) types of a literal **join**: equal types stay,
+an `Int`/`Num` pair widens to `Num` (so `[1, 2.5]` is `List[Num]` and
+is *not* assignable to `List[Int]`), and any other mix gives `Any`
+(`[1, "s"]` is `List[Any]`).
+
 ### 5.3 Compatibility (`A accepts B`)
 
 The checker accepts value of type `B` where `A` is required when:

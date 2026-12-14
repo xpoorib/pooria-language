@@ -45,6 +45,16 @@ specification*, not only in the implementation.
 | **B. Invariant containers** | annotated `List[T]`/`Map[K,V]` require exact element match (no covariance, `List[Any]` no longer flows into `List[T]`) | **Yes, broadly**: any code passing `List[Any]`/empty-into-typed annotations breaks; `[]` into `List[Int]` needs a rule change or cast syntax | Fully sound (with A) |
 | **C. Document as dynamic edge** | no code change; spec documents the caveat and the runtime's graceful coercion | No | Unsound but honest |
 
+**Decision (2026-12-14, mission-authorized):** Option **A** is
+adopted and implemented — list/map literal elements join through the
+widening lattice (`Int ∨ Num = Num`, otherwise `Any`), which closes the
+`[1, 2.5] → List[Int]` hole. Options B (invariance) and the rule-2
+`Any`-element edge remain **bounded and documented**: `List[Any]` still
+flows into `List[T]` (the standard library's `List[Any]`-returning
+polymorphic functions depend on it), so `let l as List[Text] be [1,
+"s"]` stays accepted by spec §5.3 rule 2 — a deliberate dynamic
+escape hatch, not an inference bug.
+
 **Recommendation:** Option **A** now (small, principled, matches
 §5.3's own widening rule), Option **B** only as a versioned language
 change with migration notes (see §6). Option C alone is acceptable if
