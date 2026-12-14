@@ -397,7 +397,14 @@ static Type *sema_binary(Sema *s, Node *e) {
     return type_bool(a);
   }
   if (op == TK_LT || op == TK_LE || op == TK_GT || op == TK_GE) {
-    if (lt->kind != rt->kind || (lt->kind != TY_INT && lt->kind != TY_NUM && lt->kind != TY_TEXT)) {
+    /* spec 5.3: comparison of an Any operand is allowed; the VM coerces
+     * a mixed Int/Num pair and validates kinds at runtime */
+    int lok = lt->kind == TY_INT || lt->kind == TY_NUM ||
+              lt->kind == TY_TEXT || lt->kind == TY_ANY;
+    int rok = rt->kind == TY_INT || rt->kind == TY_NUM ||
+              rt->kind == TY_TEXT || rt->kind == TY_ANY;
+    if (!lok || !rok || (lt->kind != rt->kind &&
+                         lt->kind != TY_ANY && rt->kind != TY_ANY)) {
       serr(s, e, "cannot order %s with %s",
            type_to_string(a, lt), type_to_string(a, rt));
       return type_poison(a);
@@ -406,6 +413,19 @@ static Type *sema_binary(Sema *s, Node *e) {
   }
   /* arithmetic */
   if (op == TK_PLUS && lt->kind == TY_TEXT && rt->kind == TY_TEXT) return type_text(a);
+  if (lt->kind == TY_ANY || rt->kind == TY_ANY) {
+    /* spec 5.3: a mixed Int/Num pair arriving through Any is coerced.
+     * The static result is Num: an all-Int runtime pair materializes via
+     * OP_TONUM (codegen), so Num-typed positions hold Num values. */
+    int lok = lt->kind == TY_INT || lt->kind == TY_NUM || lt->kind == TY_ANY;
+    int rok = rt->kind == TY_INT || rt->kind == TY_NUM || rt->kind == TY_ANY;
+    if (!lok || !rok) {
+      serr(s, e, "operator requires two Int or two Num operands, got %s and %s",
+           type_to_string(a, lt), type_to_string(a, rt));
+      return type_poison(a);
+    }
+    return type_num(a);
+  }
   if (lt->kind != rt->kind || (lt->kind != TY_INT && lt->kind != TY_NUM)) {
     serr(s, e, "operator requires two Int or two Num operands, got %s and %s",
          type_to_string(a, lt), type_to_string(a, rt));
@@ -673,12 +693,10 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
 
 /* ================= function analysis =================================== */
 
-void sema_function(Sema *s, Node *n) {
+/* Resolve the signature annotations into n->sig / n->ret / param types. */
+static void resolve_function_signature(Sema *s, Node *n) {
   Arena *a = A(s);
-  FuncInfo *fi = funcinfo_new(a);
-  n->fi = fi;
-
-  /* resolve signature */
+  FuncInfo *fi = n->fi;
   fi->nparams = n->n_items;
   fi->arity = n->n_items;
   Type **ptypes = arena_alloc(a, sizeof(Type *) * (size_t)(n->n_items ? n->n_items : 1));
@@ -696,8 +714,13 @@ void sema_function(Sema *s, Node *n) {
   sig->nparams = n->n_items;
   sig->ret = ret;
   n->sig = sig;
+}
 
-  /* bind the name in the ENCLOSING scope before analyzing the body (recursion) */
+/* Bind a named function in the ENCLOSING scope (before body analysis,
+ * so recursion resolves). Used both by sema_function and the top-level
+ * hoist pass. */
+static void bind_function_name(Sema *s, Node *n) {
+  Arena *a = A(s);
   if (n->kind == N_FUNCDECL) {
     int top_level = (s->n_scopes == 1);
     /* redeclaration check in the current scope only */
@@ -711,7 +734,7 @@ void sema_function(Sema *s, Node *n) {
       Binding *b = bind_add(s, n->name);
       b->kind = SYM_FUNCTION;
       b->ty = type_func(a);
-      b->sig = sig;
+      b->sig = n->sig;
       b->func_depth = fc_top(s)->func_depth;
       b->decl = n;
       if (top_level) {
@@ -719,7 +742,7 @@ void sema_function(Sema *s, Node *n) {
         b->slot = alloc_global(s, n, n->name);
         n->slot = b->slot;
         n->res = RES_GLOBAL;
-        export_sym(s, n->name, SYM_FUNCTION, type_func(a), sig, NULL, 0, b->slot);
+        export_sym(s, n->name, SYM_FUNCTION, type_func(a), n->sig, NULL, 0, b->slot);
       } else {
         b->slot = fc_top(s)->next_slot++;
         n->slot = b->slot;
@@ -727,9 +750,20 @@ void sema_function(Sema *s, Node *n) {
       }
     }
   }
+}
+
+void sema_function(Sema *s, Node *n) {
+  Arena *a = A(s);
+  if (!n->fi) n->fi = funcinfo_new(a);
+  if (!n->sig) {
+    /* not yet hoisted: resolve signature and bind now (nested and
+     * anonymous functions, and top-level items the hoist pass deferred) */
+    resolve_function_signature(s, n);
+    if (n->kind == N_FUNCDECL) bind_function_name(s, n);
+  }
 
   /* analyze the body in a fresh function context */
-  push_fctx(s, n, fi, ret, n->n_items);
+  push_fctx(s, n, n->fi, n->ret, n->n_items);
   push_scope(s, 0);
   for (int i = 0; i < n->n_items; i++) {
     Node *p = n->items[i];
@@ -745,10 +779,10 @@ void sema_function(Sema *s, Node *n) {
   }
   Node *body = n->kind == N_FUNCDECL || n->kind == N_FUNCEXPR ? n->a : NULL;
   if (body) sema_block(s, body);
-  if (ret->kind != TY_VOID && body && !always_returns(body))
+  if (n->ret->kind != TY_VOID && body && !always_returns(body))
     serr(s, n, "function '%s' may finish without returning a %s value",
-         n->name ? n->name : "function", type_to_string(a, ret));
-  fi->n_slots = fc_top(s)->next_slot;
+         n->name ? n->name : "function", type_to_string(a, n->ret));
+  n->fi->n_slots = fc_top(s)->next_slot;
   pop_scope(s);
   s->n_fstack--;
 }
@@ -1069,6 +1103,7 @@ static void sema_stmt(Sema *s, Node *n) {
       break;
     }
     case N_TYPEDECL: {
+      if (n->rec) break; /* already analyzed by the hoist pass */
       if (s->n_scopes != 1) { serr(s, n, "type declarations are only allowed at module top level"); break; }
       for (int i = 0; i < s->mod->n_syms; i++)
         if (s->mod->syms[i].kind == SYM_TYPE && strcmp(s->mod->syms[i].name, n->name) == 0) {
@@ -1152,7 +1187,83 @@ static void sema_block(Sema *s, Node *blk) {
 
 /* ================= entry point ========================================= */
 
-int sema_analyze(SemaEnv *env, Node *program, ModuleInfo *mod,
+/* ---- top-level hoisting (spec 4.2/4.3) ---------------------------------
+ * Function signatures and the type declarations they depend on are
+ * registered before statements run, so mutual recursion and forward
+ * references between top-level functions resolve. Execution order is
+ * unchanged: closures are still created where their declaration runs.
+ * Items whose types are not resolvable yet (module-qualified names from
+ * a later `use`) defer to the normal in-order pass — identical behavior
+ * to before the hoist. */
+
+static int type_ready(Sema *s, Type *t) {
+  if (!t) return 1;
+  switch (t->kind) {
+    case TY_LIST: return type_ready(s, t->arg0);
+    case TY_MAP: return type_ready(s, t->arg0) && type_ready(s, t->arg1);
+    case TY_NAMED: {
+      if (named_type_str(A(s), t->name)) return 1;
+      const char *dot = strchr(t->name, '.');
+      if (dot) {
+        char modname[128];
+        size_t ml = (size_t)(dot - t->name);
+        if (ml >= sizeof modname) ml = sizeof modname - 1;
+        memcpy(modname, t->name, ml);
+        modname[ml] = 0;
+        Scope *cur = s->scopes[s->n_scopes - 1];
+        for (int i = 0; i < cur->n; i++)
+          if (cur->binds[i].kind == SYM_MODULE &&
+              strcmp(cur->binds[i].name, modname) == 0)
+            return 1;
+        return 0;
+      }
+      ModuleInfo *m = NULL;
+      return find_record(s, t->name, &m) != NULL;
+    }
+    default: return 1;
+  }
+}
+
+static int sig_types_ready(Sema *s, Node *n) {
+  for (int i = 0; i < n->n_items; i++)
+    if (!type_ready(s, n->items[i]->type)) return 0;
+  return type_ready(s, n->ret);
+}
+
+static void hoist_top_decls(Sema *s, Node *program) {
+  for (int i = 0; i < program->n_items; i++) {
+    Node *n = program->items[i];
+    if (n->kind == N_TYPEDECL) {
+      if (n->rec || s->n_scopes != 1) continue;
+      int ready = 1;
+      for (int j = 0; j < n->n_items; j++)
+        if (!type_ready(s, n->items[j]->type)) { ready = 0; break; }
+      if (!ready) continue; /* defer: `use` or types arrive later */
+      sema_stmt(s, n);
+      if (!n->rec) {
+        /* duplicate/error already reported: mark processed so the
+         * in-order pass does not re-report. Compile has failed; the
+         * shell is never emitted to the image. */
+        RecordDef *dummy = arena_alloc(A(s), sizeof(RecordDef));
+        dummy->name = arena_strdup(A(s), n->name);
+        dummy->global_idx = -1;
+        n->rec = dummy;
+      }
+      continue;
+    }
+    if (n->kind != N_FUNCDECL || n->sig || n->fi) continue;
+    Scope *cur = s->scopes[s->n_scopes - 1];
+    int taken = 0;
+    for (int j = 0; j < cur->n; j++)
+      if (strcmp(cur->binds[j].name, n->name) == 0) { taken = 1; break; }
+    if (taken || !sig_types_ready(s, n)) continue; /* defer to in-order */
+    n->fi = funcinfo_new(A(s));
+    resolve_function_signature(s, n);
+    bind_function_name(s, n);
+  }
+}
+
+  int sema_analyze(SemaEnv *env, Node *program, ModuleInfo *mod,
                  const char *from_dir, int next_global) {
   Sema s;
   memset(&s, 0, sizeof s);
@@ -1166,7 +1277,7 @@ int sema_analyze(SemaEnv *env, Node *program, ModuleInfo *mod,
   push_scope(&s, 1); /* module scope */
   push_fctx(&s, NULL, NULL, NULL, 0); /* module top: depth 0 */
 
-  /* A reused module (REPL) already owns globals: re-seed them so later
+/* A reused module (REPL) already owns globals: re-seed them so later
    * snippets can reference earlier declarations. */
   for (int i = 0; i < mod->n_syms; i++) {
     Sym *sy = &mod->syms[i];
@@ -1183,6 +1294,8 @@ int sema_analyze(SemaEnv *env, Node *program, ModuleInfo *mod,
     if (sy->kind == SYM_MODULE && sy->ty && sy->ty->mi)
       vec_push(&s.used_mods, sy->ty->mi);
   }
+
+  hoist_top_decls(&s, program);
 
   for (int i = 0; i < program->n_items; i++)
     sema_stmt(&s, program->items[i]);

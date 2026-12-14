@@ -207,6 +207,15 @@ non-`Void` function is a compile error.
 
 Calling: `f(a, b)`. Argument count and types are checked at compile time.
 
+Top-level function **signatures are hoisted**: named functions in a
+module are visible to each other regardless of declaration order, so
+mutual recursion and forward calls work. Execution stays
+top-to-bottom — the closure is created when its declaration line runs,
+so *calling* a function before that line has executed raises a runtime
+error. Signatures may only mention record types declared earlier in the
+module (and `use`d modules declared earlier); bodies follow the usual
+scope rules (§5.7).
+
 ### 4.3 Record types
 
 ```
