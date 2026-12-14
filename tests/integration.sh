@@ -450,5 +450,14 @@ print(d < 10).
 EOF
 check "any-arithmetic" 0 "$(printf '3.5\n4.0\ntrue')" $POR run "$TMP/any.por"
 
+# --- T-1: literal element join (spec 5.2) -------------------------------
+cat > "$TMP/join.por" <<'EOF'
+let l as List[Num] be [1, 2.5].
+print(l[0] + l[1]).
+let empty as List[Int] be [].
+print(len(empty)).
+EOF
+check "literal-join" 0 "$(printf '3.5\n0')" $POR run "$TMP/join.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

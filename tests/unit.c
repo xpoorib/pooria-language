@@ -265,6 +265,10 @@ static void test_sema_ok(void) {
     "function odd(n as Int) as Bool\n if n == 0 then return false. end\n"
     " return even(n - 1).\nend\n"
     "let r be even(4).\n",
+    /* T-1: literal element join (spec 5.2) */
+    "let l as List[Num] be [1, 2.5].\n",
+    "let l as List[Int] be [].\n",
+    "let m as Map[Text, Num] be { \"a\": 1, \"b\": 2.5 }.\n",
     /* spec 5.3: arithmetic/comparison through Any (static side) */
     "let a as Any be 1.\nlet b be a + 2.5.\nlet c be a * 3.\n"
     "let d be a < 10.\n",
@@ -289,6 +293,9 @@ static void test_sema_errors(void) {
     {"let x be 1.\nx = 2.\n", 0, NULL},              /* parser error on '=' */
     {"let x be 1 + true.\n", 0, "requires two Int"},
     {"let a as Any be 1.\nlet x be a + \"s\".\n", 0, "requires two Int"},
+    /* T-1: mixed Int/Num literal no longer fits List[Int]/Map[..,Int] */
+    {"let l as List[Int] be [1, 2.5].\n", 0, "cannot assign"},
+    {"let m as Map[Text, Int] be { \"a\": 1, \"b\": 2.5 }.\n", 0, "cannot assign"},
     {"let x be 1.\nset x to \"s\".\n", 0, "cannot assign"},
     {"function f() as Int\nend\n", 0, "without returning"},
     {"function f() as Int\n return \"s\".\nend\n", 0, "cannot assign"},

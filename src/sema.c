@@ -374,6 +374,19 @@ static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
   return ok;
 }
 
+/* Element-type join for list/map literals (spec 5.2): equal types stay,
+ * an Int/Num pair widens to Num (spec 5.3), anything else falls to Any.
+ * T-1 fix: [1, 2.5] is List[Num], no longer List[Any], so it cannot be
+ * assigned to List[Int]. */
+static Type *lit_join(Arena *a, Type *j, Type *et) {
+  if (!j) return et;
+  if (type_eq(j, et)) return j;
+  if ((j->kind == TY_INT && et->kind == TY_NUM) ||
+      (j->kind == TY_NUM && et->kind == TY_INT))
+    return type_num(a);
+  return type_any(a);
+}
+
 static Type *sema_binary(Sema *s, Node *e) {
   Type *lt = sema_expr(s, e->a);
   Type *rt = sema_expr(s, e->b);
@@ -604,8 +617,7 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
       for (int i = 0; i < e->n_items; i++) {
         Type *et = sema_expr(s, e->items[i]);
         if (et->kind == TY_POISON) { elem = type_any(a); continue; }
-        if (!elem) elem = et;
-        else if (!type_eq(elem, et)) { elem = type_any(a); }
+        elem = lit_join(a, elem, et);
       }
       t = type_list(a, elem ? elem : type_any(a));
       break;
@@ -615,14 +627,8 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
       for (int i = 0; i < e->n_items; i++) {
         Type *k = sema_expr(s, e->items[i]);
         Type *v = sema_expr(s, e->items2[i]);
-        if (k->kind != TY_POISON) {
-          if (!kt) kt = k;
-          else if (!type_eq(kt, k)) kt = type_any(a);
-        }
-        if (v->kind != TY_POISON) {
-          if (!vt) vt = v;
-          else if (!type_eq(vt, v)) vt = type_any(a);
-        }
+        if (k->kind != TY_POISON) kt = lit_join(a, kt, k);
+        if (v->kind != TY_POISON) vt = lit_join(a, vt, v);
       }
       t = type_map(a, kt ? kt : type_any(a), vt ? vt : type_any(a));
       break;

@@ -18,7 +18,7 @@ per phase batch, owner merges.
 |---|---|---|---|
 | 0 | Full repository audit | **COMPLETED** | `docs/FINAL_ENGINEERING_AUDIT.md` (+ historical `ENGINEERING_AUDIT.md`) |
 | 1 | Compiler & language core | **COMPLETED** | multi-error parse, recovery, diagnostics; hoisting + Any-arithmetic (PR #9); 51-probe battery |
-| 2 | Type system | **COMPLETED (T-1 pending)** | spec §5 fully probed; **T-1 awaiting owner A/B/C decision** (`DESIGN-generics.md`); enums/optional/ownership: not in 0.1 by spec (§10) |
+| 2 | Type system | **COMPLETED** | spec §5 fully probed; **T-1 resolved** (literal element join, spec §5.2; rule-2 `Any` edge documented as bounded); enums/optional/ownership: not in 0.1 by spec (§10) |
 | 3 | Runtime & VM | **IN PROGRESS** | verifier negatives, overflow/div-zero/stack/bounds, GC stress + ASan all green; remaining: fuzz-grade malformed-input coverage (shares Phase 9) |
 | 4 | Standard library | **IN PROGRESS** | 6 modules shipped & spec-§12-tested (Math/Strings/Collections/IO/Files/Time); gaps: env vars, path helpers, text formatting, user-facing networking (§10-reserved), Date/time richer API |
 | 5 | Developer experience | **NOT STARTED** (partially queued) | CLI partial (audit F-2/O-2: `lint`/`doc`/`clean` not dispatched); `por fmt` needs a formatter core (none exists — `format.c` is the pbc reader); `por test` runner next; REPL history = later |
@@ -47,7 +47,9 @@ evaluation (Phase 12) → 12. Linguist re-check when usage qualifies
 
 ## Decision register (owner)
 
-- **T-1 (open):** Option A (narrow break) / B (broad break) / C
-  (document only) — `docs/DESIGN-generics.md` §7.
+- **T-1 (CLOSED 2026-12-14):** Option A adopted (literal element
+  join, spec §5.2); rule-2 `Any` element flow kept and documented
+  (stdlib `List[Any]` polymorphism depends on it); B/C remain future
+  options — `DESIGN-generics.md` §3/§7.
 - Public registry publishing, releases, breaking spec changes:
   approval required each time (mission rules).

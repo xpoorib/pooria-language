@@ -81,8 +81,8 @@ source → lexer (327) → parser (816, error recovery ≤10 errors)
 ### Open
 | ID | Severity | Finding |
 |---|---|---|
-| O-1 | high (pending approval) | T-1 list-literal/`Any` covariance soundness — options in `docs/DESIGN-generics.md`; breaking either way |
-| O-2 | medium | `por lint`/`por doc`/`por clean` unhandled → misleading file-read error; add honest stubs or implementations (Phase 5) |
+| O-1 | ~~high~~ **RESOLVED 2026-12-14** | T-1: literal element join (spec §5.2) implemented — `[1,2.5]` is `List[Num]` and rejected by `List[Int]`; rule-2 `Any` edge kept as a documented dynamic escape hatch (stdlib `List[Any]` polymorphism depends on it); decision recorded in `docs/DESIGN-generics.md` |
+| O-2 | ~~medium~~ **PARTIAL** | `por lint`/`por doc`/`por clean` now honest exit-2 stubs (no more misleading file-read error); real implementations = Phase 3 |
 | O-3 | medium | No fuzzing infra for lexer/parser/`.pbc`/JSON/zip (Phase 9) |
 | O-4 | medium | macOS + clang CI absent (Phase 10) — macOS remains "expected, unverified" |
 | O-5 | medium | Docs set incomplete: installation, getting started, CLI reference, changelog, troubleshooting, comparison (Phase 11/13) |
@@ -106,7 +106,7 @@ source → lexer (327) → parser (816, error recovery ≤10 errors)
 | Gate | Result |
 |---|---|
 | `make` (gcc 12.2 `-O2`) | 0 warnings |
-| `make test` | unit **425/0**, pkg **149/0**, integration **38/38**, package **69/69**, examples **8/8** |
+| `make test` | unit **432/0**, pkg **149/0**, integration **39/39**, package **69/69**, examples **10/10** (post T-1) |
 | `make test-asan` | exit 0, 0 findings (leak detection on) |
 | `vscode` `npm test` | **89 passing**; grammar tests included |
 | CI (`5a69e2d`, pre-merge of PR #9) | 5/5 jobs green (Ubuntu, ASan, Windows, VS Code) |
