@@ -691,7 +691,7 @@ void sema_function(Sema *s, Node *n) {
   fi->param_captured = arena_alloc(a, (size_t)(n->n_items ? n->n_items : 1));
 
   FuncSig *sig = arena_alloc(a, sizeof(FuncSig));
-  sig->name = n->name;
+  sig->name = n->name ? arena_strdup(a, n->name) : NULL; /* AST is per-round */
   sig->ptypes = ptypes;
   sig->nparams = n->n_items;
   sig->ret = ret;
@@ -1119,7 +1119,7 @@ static void sema_stmt(Sema *s, Node *n) {
       n->ret = ret;
       fi->nparams = fi->arity = n->n_items;
       FuncSig *sig = arena_alloc(a, sizeof(FuncSig));
-      sig->name = n->name;
+      sig->name = n->name ? arena_strdup(a, n->name) : NULL; /* AST is per-round */
       sig->ptypes = ptypes;
       sig->nparams = n->n_items;
       sig->ret = ret;
