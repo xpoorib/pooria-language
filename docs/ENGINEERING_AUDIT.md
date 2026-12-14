@@ -418,7 +418,7 @@ in earlier addenda.
 
 ---
 
-# Phase 1 — quality gates and correctness (2026-12-14)
+# Phase 1 — quality gates and correctness (2026-12-14) — PR #8
 
 All Phase 0 findings re-verified by reproduction before fixing
 (rule: never assume an audit finding is still valid). Findings

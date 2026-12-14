@@ -21,7 +21,7 @@ name. PRs are never merged by the engineer; the owner merges.
 | Phase | Scope | Status | Notes |
 |---|---|---|---|
 | 0 | Baseline audit | **COMPLETED** | `docs/ENGINEERING_AUDIT.md` §Phase 0; merged as PR #7 |
-| 1 | Quality gates & correctness | **PR OPEN** | H-1..H-4 + M-1, M-2, M-7 fixed; see audit §Phase 1 |
+| 1 | Quality gates & correctness | **PR OPEN** | PR #8; H-1..H-4 + M-1, M-2, M-7 fixed; see audit §Phase 1 |
 | 2 | Type system audit + generics design | NOT STARTED | design proposal first; breaking changes need approval |
 | 3 | Compiler backend & bytecode | NOT STARTED | IR/codegen/verification/versioning audit |
 | 4 | `por fmt` formatter | NOT STARTED | golden tests + idempotence required |
