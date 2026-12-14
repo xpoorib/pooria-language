@@ -4,8 +4,14 @@ set -u
 cd "$(dirname "$0")/.."
 
 POR=./por
+# portable python (the CRC-corruption step) and a native-friendly temp
+# form for paths embedded inside generated .por sources (MSYS2 converts
+# argv paths itself, but not text inside files)
+PYTHON=${PYTHON:-python3}
+command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+TMPM="$(cygpath -m "$TMP" 2>/dev/null || printf '%s' "$TMP")"
 pass=0
 fail=0
 
@@ -165,7 +171,7 @@ $POR dis "$TMP/prog.pbc" > "$TMP/dis.txt" 2>"$TMP/err"
 if [ $? -eq 0 ] && grep -q "square" "$TMP/dis.txt"; then pass=$((pass+1))
 else echo "FAIL pbc-dis: no proto in listing"; fail=$((fail+1)); fi
 # corrupt the CRC and expect rejection
-python3 - "$TMP/prog.pbc" <<'PY'
+"$PYTHON" - "$TMP/prog.pbc" <<'PY'
 import sys
 p = sys.argv[1]
 b = bytearray(open(p, 'rb').read())
@@ -391,19 +397,19 @@ check "stdlib-edges" 0 "$(printf '\nhello\n\n-1\n0\nabc\n0\n1\na|b|c\n[a, b, c]\
 # --- unresolved `split` name, so `use Files.` failed for every program) --
 cat > "$TMP/files.por" <<EOF
 use Files.
-Files.write("$TMP/f.txt", "a\nb\nc").
-print(Files.exists("$TMP/f.txt")).
-print(Files.read_lines("$TMP/f.txt")).
-print(Files.is_file("$TMP/f.txt")).
-print(Files.is_dir("$TMP")).
-Files.append("$TMP/f.txt", "\nd").
-print(len(Files.read_lines("$TMP/f.txt"))).
-Files.mkdir("$TMP/newdir").
-print(Files.is_dir("$TMP/newdir")).
-Files.remove("$TMP/f.txt").
-print(Files.exists("$TMP/f.txt")).
+Files.write("$TMPM/f.txt", "a\nb\nc").
+print(Files.exists("$TMPM/f.txt")).
+print(Files.read_lines("$TMPM/f.txt")).
+print(Files.is_file("$TMPM/f.txt")).
+print(Files.is_dir("$TMPM")).
+Files.append("$TMPM/f.txt", "\nd").
+print(len(Files.read_lines("$TMPM/f.txt"))).
+Files.mkdir("$TMPM/newdir").
+print(Files.is_dir("$TMPM/newdir")).
+Files.remove("$TMPM/f.txt").
+print(Files.exists("$TMPM/f.txt")).
 attempt
-  let t be Files.read("$TMP/missing.txt").
+  let t be Files.read("$TMPM/missing.txt").
 rescue e as Error
   print("caught-io").
 end

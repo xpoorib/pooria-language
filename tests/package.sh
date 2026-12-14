@@ -10,7 +10,21 @@ cd "$(dirname "$0")/.."
 POR="$PWD/por"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-export POORIA_HOME="$TMP/home"
+# Windows/MSYS2: native por.exe cannot open POSIX paths that arrive in
+# environment variables or inside file:// URLs we embed in registry JSON
+# (plain argv paths are converted automatically by the MSYS2 runtime).
+# Convert exactly those two forms; everything else stays POSIX so Linux
+# behavior is byte-identical.
+if command -v cygpath >/dev/null 2>&1; then
+  POORIA_HOME_M="$(cygpath -m "$TMP/home")"
+  POORIA_HOME2_M="$(cygpath -m "$TMP/home2")"
+  REG_M="$(cygpath -m "$TMP/registry")"
+else
+  POORIA_HOME_M="$TMP/home"
+  POORIA_HOME2_M="$TMP/home2"
+  REG_M="$TMP/registry"
+fi
+export POORIA_HOME="$POORIA_HOME_M"
 # make sure no ambient credentials or registry overrides leak in
 unset GITHUB_TOKEN GH_TOKEN POORIA_TOKEN POORIA_REGISTRY POORIA_OFFLINE 2>/dev/null || true
 
@@ -218,36 +232,36 @@ reg_pkg c2 "needs new c" "1.0.0" '["1.0.0"]'
 cat > "$REG/packages/hello/versions.json" <<EOF
 { "name": "hello", "versions": [
   { "version": "1.0.0", "sha256": "$SHA_HELLO",
-    "url": "file://$REG/releases/hello/hello-1.0.0.ppkg",
+    "url": "file://$REG_M/releases/hello/hello-1.0.0.ppkg",
     "repository": "https://github.com/example/hello" } ] }
 EOF
 cat > "$REG/packages/greet/versions.json" <<EOF
 { "name": "greet", "versions": [
   { "version": "1.0.0", "sha256": "$SHA_GREET",
-    "url": "file://$REG/releases/greet/greet-1.0.0.ppkg",
+    "url": "file://$REG_M/releases/greet/greet-1.0.0.ppkg",
     "repository": "https://github.com/example/greet",
     "dependencies": { "hello": "^1.0.0" } } ] }
 EOF
 cat > "$REG/packages/c/versions.json" <<EOF
 { "name": "c", "versions": [
   { "version": "2.5.0", "sha256": "$SHA_C25",
-    "url": "file://$REG/releases/c/c-2.5.0.ppkg",
+    "url": "file://$REG_M/releases/c/c-2.5.0.ppkg",
     "repository": "https://github.com/example/c" },
   { "version": "1.5.0", "sha256": "$SHA_C15",
-    "url": "file://$REG/releases/c/c-1.5.0.ppkg",
+    "url": "file://$REG_M/releases/c/c-1.5.0.ppkg",
     "repository": "https://github.com/example/c" } ] }
 EOF
 cat > "$REG/packages/c1/versions.json" <<EOF
 { "name": "c1", "versions": [
   { "version": "1.0.0", "sha256": "$SHA_C1",
-    "url": "file://$REG/releases/c1/c1-1.0.0.ppkg",
+    "url": "file://$REG_M/releases/c1/c1-1.0.0.ppkg",
     "repository": "https://github.com/example/c1",
     "dependencies": { "c": "<2.0.0" } } ] }
 EOF
 cat > "$REG/packages/c2/versions.json" <<EOF
 { "name": "c2", "versions": [
   { "version": "1.0.0", "sha256": "$SHA_C2",
-    "url": "file://$REG/releases/c2/c2-1.0.0.ppkg",
+    "url": "file://$REG_M/releases/c2/c2-1.0.0.ppkg",
     "repository": "https://github.com/example/c2",
     "dependencies": { "c": ">=2.0.0" } } ] }
 EOF
@@ -396,7 +410,7 @@ rm -rf "$TMP/bad" && mkdir -p "$TMP/bad/src"
 echo '{ "name": "bad", "version": "0.1.0", "main": "src/main.pooria" }' > "$TMP/bad/pooria.json"
 echo 'print("x").' > "$TMP/bad/src/main.pooria"
 check_msg "corrupt registry artifact rejected" 1 "checksum|rejected|sha256" \
-  bash -c "cd '$TMP/bad' && POORIA_HOME='$TMP/home2' '$POR' install hello --registry '$REG'"
+  bash -c "cd '$TMP/bad' && POORIA_HOME='$POORIA_HOME2_M' '$POR' install hello --registry '$REG'"
 # restore the good artifact
 cp "$SRC/hello/dist/hello-1.0.0.ppkg" "$REG/releases/hello/"
 
