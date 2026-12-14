@@ -1,6 +1,7 @@
 /* The `por` command-line compiler and runner. */
 
 #include "compile.h"
+#include "cmd_pkg.h"
 #include "vm.h"
 #include <errno.h>
 
@@ -213,7 +214,19 @@ static void usage(FILE *out) {
     "  por dis <file>           disassemble a .por or .pbc file\n"
     "  por repl                 start the interactive REPL\n"
     "  por <file.por>           shorthand for 'por run'\n"
-    "  por version              print the version\n",
+    "  por version              print the version\n"
+    "\n"
+    "package manager:\n"
+    "  por init [directory]     create a new project\n"
+    "  por install [name[@ver]] add/sync dependencies\n"
+    "  por remove <name>        drop a dependency\n"
+    "  por update [name]        update within declared ranges\n"
+    "  por list                 list installed packages\n"
+    "  por search <query>       search the registry\n"
+    "  por info <name>          registry details for a package\n"
+    "  por verify               check installed package integrity\n"
+    "  por publish [--upload]   pack a release (upload needs 'gh')\n"
+    "  por validate [paths...]  validate manifests/lock/registry files\n",
     POR_VERSION);
 }
 
@@ -265,6 +278,16 @@ int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "por dis: missing file\n"); return 2; }
     return cmd_dis(argv[2]);
   }
+  if (strcmp(cmd, "init") == 0) return cmd_init(argc - 2, argv + 2);
+  if (strcmp(cmd, "install") == 0) return cmd_install(argc - 2, argv + 2);
+  if (strcmp(cmd, "remove") == 0) return cmd_remove(argc - 2, argv + 2);
+  if (strcmp(cmd, "update") == 0) return cmd_update(argc - 2, argv + 2);
+  if (strcmp(cmd, "list") == 0) return cmd_list(argc - 2, argv + 2);
+  if (strcmp(cmd, "search") == 0) return cmd_search(argc - 2, argv + 2);
+  if (strcmp(cmd, "info") == 0) return cmd_info(argc - 2, argv + 2);
+  if (strcmp(cmd, "verify") == 0) return cmd_verify(argc - 2, argv + 2);
+  if (strcmp(cmd, "publish") == 0) return cmd_publish(argc - 2, argv + 2);
+  if (strcmp(cmd, "validate") == 0) return cmd_validate(argc - 2, argv + 2);
   if (strcmp(cmd, "fmt") == 0 || strcmp(cmd, "test") == 0 ||
       strcmp(cmd, "pkg") == 0 || strcmp(cmd, "dbg") == 0 ||
       strcmp(cmd, "lsp") == 0) {

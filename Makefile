@@ -11,6 +11,11 @@ CORE_SRC = src/common.c src/source.c src/lexer.c src/type.c src/parser.c \
 
 CLI_SRC  = src/cli.c src/repl.c
 
+# package manager (linked into `por` and the package test binary)
+PKG_SRC  = src/fs.c src/sha256.c src/json.c src/semver.c src/manifest.c \
+           src/lockfile.c src/zip.c src/http.c src/registry.c \
+           src/resolver.c src/pkgman.c src/publish.c src/cmd_pkg.c
+
 HDRS     = $(wildcard src/*.h)
 
 all: por
@@ -22,15 +27,20 @@ src/stdlib_gen.c: lib/*.por tools/embed.py
 src/stdlib_gen.h: src/stdlib_gen.c
 	@touch src/stdlib_gen.h
 
-por: $(CORE_SRC) $(CLI_SRC) $(HDRS) src/stdlib_gen.c
-	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(CLI_SRC) $(LDFLAGS)
+por: $(CORE_SRC) $(CLI_SRC) $(PKG_SRC) $(HDRS) src/stdlib_gen.c
+	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(CLI_SRC) $(PKG_SRC) $(LDFLAGS)
 
-tests/unit: $(CORE_SRC) tests/unit.c $(HDRS) src/stdlib_gen.c
-	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) tests/unit.c $(LDFLAGS)
+tests/unit: $(CORE_SRC) $(PKG_SRC) tests/unit.c $(HDRS) src/stdlib_gen.c
+	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/unit.c $(LDFLAGS)
 
-test: por tests/unit
+tests/pkg: $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(HDRS) src/stdlib_gen.c
+	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(LDFLAGS)
+
+test: por tests/unit tests/pkg
 	./tests/unit
+	./tests/pkg
 	bash tests/integration.sh
+	bash tests/package.sh
 
 # Full suite under AddressSanitizer + UndefinedBehaviorSanitizer
 # (leak detection is on: any leak fails the run).
@@ -38,13 +48,15 @@ ASAN_CFLAGS = -std=c11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-om
 ASAN_LDFLAGS = -lm -fsanitize=address,undefined
 test-asan:
 	$(MAKE) clean
-	$(MAKE) CFLAGS="$(ASAN_CFLAGS)" LDFLAGS="$(ASAN_LDFLAGS)" por tests/unit
+	$(MAKE) CFLAGS="$(ASAN_CFLAGS)" LDFLAGS="$(ASAN_LDFLAGS)" por tests/unit tests/pkg
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/unit
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/pkg
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/integration.sh
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/package.sh
 	$(MAKE) clean
 	$(MAKE)
 
 clean:
-	rm -f por tests/unit src/stdlib_gen.c
+	rm -f por tests/unit tests/pkg src/stdlib_gen.c
 
 .PHONY: all test test-asan clean
