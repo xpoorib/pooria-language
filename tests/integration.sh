@@ -4,6 +4,7 @@ set -u
 cd "$(dirname "$0")/.."
 
 POR=./por
+[ -x "$POR" ] || POR=./por.exe   # Windows links produce por.exe
 # portable python (the CRC-corruption step) and a native-friendly temp
 # form for paths embedded inside generated .por sources (MSYS2 converts
 # argv paths itself, but not text inside files)

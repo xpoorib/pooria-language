@@ -57,11 +57,17 @@ jobs:
         run: make PYTHON=python
 
       # split per suite so a Windows-only failure names itself
+      - name: Diagnostics
+        run: |
+          echo "::notice::tests/: $(ls -1 tests | tr '\n' ' ')"
+          echo "::notice::root binaries: $(ls -1 por* 2>/dev/null | tr '\n' ' ')"
+          echo "::notice::PATH=$PATH"
+
       - name: Language unit tests
-        run: ./tests/unit
+        run: ./tests/unit.exe
 
       - name: Package unit tests
-        run: ./tests/pkg
+        run: ./tests/pkg.exe
 
       - name: Integration tests
         run: bash tests/integration.sh

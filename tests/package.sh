@@ -8,6 +8,7 @@ set -u
 cd "$(dirname "$0")/.."
 
 POR="$PWD/por"
+[ -x "$POR" ] || POR="$PWD/por.exe"   # Windows links produce por.exe
 TMP=$(mktemp -d)
 # Windows/MSYS2: use one path form everywhere. Native por.exe sees argv
 # paths converted by the MSYS2 runtime but does NOT convert env values or

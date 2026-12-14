@@ -1,6 +1,12 @@
 # POORIA build
 CC      ?= gcc
 PYTHON  ?= python3
+# Windows (MinGW/MSYS2) links produce .exe; bash will not execute
+# "./tests/unit" when the file on disk is "tests/unit.exe".
+EXEEXT  :=
+ifeq ($(OS),Windows_NT)
+EXEEXT  := .exe
+endif
 CFLAGS  ?= -std=c11 -Wall -Wextra -O2 -g
 CFLAGS  += -Isrc
 LDFLAGS ?= -lm
@@ -38,8 +44,8 @@ tests/pkg: $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(HDRS) src/stdlib_gen.c
 	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(LDFLAGS)
 
 test: por tests/unit tests/pkg
-	./tests/unit
-	./tests/pkg
+	./tests/unit$(EXEEXT)
+	./tests/pkg$(EXEEXT)
 	bash tests/integration.sh
 	bash tests/package.sh
 
@@ -56,8 +62,8 @@ ASAN_LDFLAGS = -lm -fsanitize=address,undefined
 test-asan:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="$(ASAN_CFLAGS)" LDFLAGS="$(ASAN_LDFLAGS)" por tests/unit tests/pkg
-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/unit
-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/pkg
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/unit$(EXEEXT)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/pkg$(EXEEXT)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/integration.sh
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/package.sh
 	$(MAKE) clean
