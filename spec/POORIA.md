@@ -32,7 +32,7 @@ use Math.
 
 fix LIMIT as Int be 100.
 
-function fizzbuzz(to n as Int) as Void
+function fizzbuzz(n as Int) as Void
   for i from 1 to n do
     if i % 15 == 0 then
       print("FizzBuzz").
@@ -46,7 +46,7 @@ function fizzbuzz(to n as Int) as Void
   end
 end
 
-fizzbuzz(to LIMIT).
+fizzbuzz(LIMIT).
 ```
 
 ---
@@ -341,7 +341,7 @@ stmt := let_decl | fix_decl | set_stmt
 
 expr_stmt  := expr "."                      # value discarded (REPL prints it)
 
-if_stmt    := "if" expr "then" block [ "else" ( if_stmt | block ) ] "end"
+if_stmt    := "if" expr "then" block { "else" "if" expr "then" block } [ "else" block ] "end"
 while_stmt := "while" expr "do" block "end"
 for_stmt   := "for" IDENT "in" expr "do" block "end"
             | "for" IDENT "from" expr "to" expr [ "by" expr ] "do" block "end"
