@@ -91,7 +91,7 @@
       ]
     },
     "builtin-types": {
-      "match": "\\b(Int|Num|Bool|Text|Void|Nil|Any|Func|Error)\\b",
+      "match": "\\b(Int|Num|Bool|Text|Void|Nil|Any|Func|Error|List|Map)\\b",
       "name": "storage.type.poria"
     },
     "prelude-functions": {
