@@ -51,7 +51,27 @@ tests/unit: $(CORE_SRC) $(PKG_SRC) tests/unit.c $(HDRS) src/stdlib_gen.c
 tests/pkg: $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(HDRS) src/stdlib_gen.c
 	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(LDFLAGS)
 
-test: por tests/unit tests/pkg
+# ---- fuzzing (POSIX only: the driver uses alarm/setrlimit/opendir) ------
+fuzz/pfuzz: fuzz/targets.c fuzz/driver.c fuzz/targets.h $(HDRS) src/stdlib_gen.c
+	$(CC) $(CFLAGS) -o $@ fuzz/targets.c fuzz/driver.c $(CORE_SRC) $(PKG_SRC) $(LDFLAGS)
+
+fuzz/pfuzz-asan: fuzz/targets.c fuzz/driver.c fuzz/targets.h $(HDRS) src/stdlib_gen.c
+	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
+	      -o $@ fuzz/targets.c fuzz/driver.c $(CORE_SRC) $(PKG_SRC) $(LDFLAGS)
+
+fuzz-smoke: fuzz/pfuzz
+	bash fuzz/smoke.sh
+
+fuzz-smoke-asan: fuzz/pfuzz-asan
+	FUZZ_BIN=./fuzz/pfuzz-asan bash fuzz/smoke.sh
+
+ifneq (,$(IS_WINDOWS)$(findstring _NT,$(shell uname -s 2>/dev/null)))
+TEST_EXTRA =
+else
+TEST_EXTRA = fuzz-smoke
+endif
+
+test: por tests/unit tests/pkg $(TEST_EXTRA)
 	./tests/unit$(EXEEXT)
 	./tests/pkg$(EXEEXT)
 	bash tests/integration.sh
@@ -70,16 +90,17 @@ ASAN_CFLAGS = -std=c11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-om
 ASAN_LDFLAGS = -lm -fsanitize=address,undefined
 test-asan:
 	$(MAKE) clean
-	$(MAKE) CFLAGS="$(ASAN_CFLAGS)" LDFLAGS="$(ASAN_LDFLAGS)" por tests/unit tests/pkg
+	$(MAKE) CFLAGS="$(ASAN_CFLAGS)" LDFLAGS="$(ASAN_LDFLAGS)" por tests/unit tests/pkg fuzz/pfuzz-asan
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/unit$(EXEEXT)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./tests/pkg$(EXEEXT)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/integration.sh
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/package.sh
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 bash tests/examples.sh
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 FUZZ_BIN=./fuzz/pfuzz-asan bash fuzz/smoke.sh
 	$(MAKE) clean
 	$(MAKE)
 
 clean:
 	rm -f por tests/unit tests/pkg src/stdlib_gen.c
 
-.PHONY: all test test-asan clean
+.PHONY: all test test-asan fuzz-smoke fuzz-smoke-asan clean

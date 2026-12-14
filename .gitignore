@@ -8,3 +8,10 @@ vscode/out/
 vscode/*.vsix
 tests/pkg
 bench/.target.por
+
+# fuzzing
+fuzz/pfuzz
+fuzz/pfuzz-asan
+fuzz/build/
+fuzz/.current
+fuzz/.log.*
