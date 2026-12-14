@@ -22,7 +22,7 @@ name. PRs are never merged by the engineer; the owner merges.
 |---|---|---|---|
 | 0 | Baseline audit | **COMPLETED** | `docs/ENGINEERING_AUDIT.md` §Phase 0; merged as PR #7 |
 | 1 | Quality gates & correctness | **PR OPEN** | PR #8; H-1..H-4 + M-1, M-2, M-7 fixed; see audit §Phase 1 |
-| 2 | Type system audit + generics design | **PR OPEN** | T-2 hoisting + T-3 Any-arithmetic fixed; T-1 in `docs/DESIGN-generics.md` awaiting approval; see audit §Phase 2 |
+| 2 | Type system audit + generics design | **PR OPEN** | PR #9 (CI 4/4 green); T-2 hoisting + T-3 Any-arithmetic fixed; T-1 in `docs/DESIGN-generics.md` awaiting approval; see audit §Phase 2 |
 | 3 | Compiler backend & bytecode | NOT STARTED | IR/codegen/verification/versioning audit |
 | 4 | `por fmt` formatter | NOT STARTED | golden tests + idempotence required |
 | 5 | LSP + VS Code | NOT STARTED | reuse compiler; no second parser |

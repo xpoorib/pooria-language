@@ -504,7 +504,7 @@ using `npm ci`).
 
 ---
 
-# Phase 2 — type system audit (2026-12-14)
+# Phase 2 — type system audit (2026-12-14) — PR #9
 
 Method: spec §5-§7 promises cross-checked against a 51-probe battery
 (valid/invalid programs with expected outcomes), plus runtime probes
