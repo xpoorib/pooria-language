@@ -174,6 +174,28 @@ open(p, 'wb').write(b)
 PY
 check "pbc-corrupt" 1 "(ignore)" $POR run "$TMP/prog.pbc"
 
+# malformed .pbc files: bad magic and truncation must be rejected cleanly
+printf 'NOPE-not-bytecode' > "$TMP/bad.pbc"
+check "pbc-bad-magic" 1 "(ignore)" $POR run "$TMP/bad.pbc"
+head -c 10 "$TMP/prog.pbc" > "$TMP/trunc.pbc"
+check "pbc-truncated" 1 "(ignore)" $POR run "$TMP/trunc.pbc"
+
+# parser error recovery: several syntax errors are reported at once,
+# and the file still fails as a whole
+cat > "$TMP/multi.por" <<'EOF'
+let x be .
+let y be .
+use 123.
+print(1).
+EOF
+check "syntax-multi-error" 1 "(ignore)" $POR check "$TMP/multi.por"
+nerr=$($POR check "$TMP/multi.por" 2>&1 | grep -c "error:")
+if [ "$nerr" -ne 3 ]; then
+  echo "syntax-multi-error-diagnostics FAIL: want 3, got $nerr"
+  exit 1
+fi
+echo "syntax-multi-error-diagnostics 3"
+
 # --- multi-module programs ----------------------------------------------
 mkdir -p "$TMP/mods"
 cat > "$TMP/mods/helpers.por" <<'EOF'

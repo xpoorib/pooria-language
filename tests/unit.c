@@ -4,6 +4,8 @@
 #include "lexer.h"
 #include "parser.h"
 #include "ast.h"
+#include "compile.h"
+#include "bc.h"
 
 static int failures = 0, checks = 0;
 
@@ -338,6 +340,151 @@ static void test_sema_closures(void) {
   arena_free(&a);
 }
 
+/* ---- parser error recovery -------------------------------------------- */
+
+static void test_parse_multi_error(void) {
+  /* Two independent statement errors: recovery must report BOTH, while
+   * the program itself still fails (NULL) exactly as before. */
+  Arena a; arena_init(&a);
+  DiagList errs; diags_init(&errs);
+  Node *prog = parse_str(&a, &errs,
+                         "let x be .\n"
+                         "let y be .\n"
+                         "use 123.\n"
+                         "print(1).\n");
+  CHECK(prog == NULL, "program with syntax errors must not parse");
+  CHECK(errs.len == 3, "expected 3 syntax errors, got %d", errs.len);
+  diags_free(&errs);
+  arena_free(&a);
+
+  /* Error cap: a file full of broken statements stops at 10 reports. */
+  static const char *broken =
+    "let a be .\nlet b be .\nlet c be .\nlet d be .\nlet e be .\n"
+    "let f be .\nlet g be .\nlet h be .\nlet i be .\nlet j be .\n"
+    "let k be .\nlet l be .\nprint(1).\n";
+  arena_init(&a);
+  diags_init(&errs);
+  prog = parse_str(&a, &errs, broken);
+  CHECK(prog == NULL, "capped program must not parse");
+  CHECK(errs.len == 10, "error cap must stop at 10, got %d", errs.len);
+  diags_free(&errs);
+  arena_free(&a);
+}
+
+/* ---- malformed .pbc: format/verifier negative battery ------------------ */
+
+/* Load mutated bytes; must fail cleanly (NULL + message), never crash. */
+static void expect_pbc_reject(const uint8_t *data, size_t len,
+                              const char *label, const char *needle) {
+  char *err = NULL;
+  Image *im = pbc_load(data, len, &err);
+  CHECK(im == NULL, "%s: malformed bytecode was accepted", label);
+  if (im) { image_free(im); free(im); }
+  CHECK(err != NULL, "%s: rejected without a message", label);
+  if (err && needle)
+    CHECK(strstr(err, needle) != NULL, "%s: message '%s' lacks '%s'",
+          label, err, needle);
+  free(err);
+}
+
+static void test_pbc_negative(void) {
+  CompileSession cs;
+  cs_init(&cs);
+  char *err = NULL;
+  Image *src = cs_compile_string(&cs, "<pbc-test>",
+                                 "let x be 41.\nprint(x + 1).\n", &err);
+  CHECK(src != NULL, "compile base program: %s", err ? err : "?");
+  if (!src) { cs_free(&cs); return; }
+
+  size_t len = 0;
+  uint8_t *base = pbc_serialize(src, &len);
+  CHECK(base != NULL && len > 16, "serialize base program");
+  if (!base) { cs_free(&cs); return; }
+
+  /* too small for a header */
+  expect_pbc_reject(base, 0, "empty", "too small");
+  expect_pbc_reject(base, 8, "short header", "too small");
+  expect_pbc_reject(base, 15, "15 bytes", "too small");
+
+  /* bad magic */
+  uint8_t *m = malloc(len);
+  memcpy(m, base, len);
+  m[0] = 'X';
+  expect_pbc_reject(m, len, "bad magic", "bad magic");
+
+  /* unsupported version */
+  memcpy(m, base, len);
+  m[4] = (uint8_t)(POR_PBC_VERSION + 1);
+  expect_pbc_reject(m, len, "bad version", "unsupported bytecode version");
+
+  /* payload length field disagrees with actual size */
+  memcpy(m, base, len);
+  m[8]++;
+  expect_pbc_reject(m, len, "length field", "length field mismatch");
+
+  /* checksum corruption */
+  memcpy(m, base, len);
+  m[12] ^= 0xFF;
+  expect_pbc_reject(m, len, "crc flip", "checksum mismatch");
+
+  /* truncation with a self-consistent header (CRC recomputed): the
+   * structural readers must reject it, not read past the buffer. */
+  if (len > 20) {
+    size_t k = len - 16 - 3; /* drop 3 payload bytes */
+    uint8_t *t = malloc(16 + k);
+    memcpy(t, base, 16);
+    t[8] = (uint8_t)(k & 0xFF);
+    t[9] = (uint8_t)((k >> 8) & 0xFF);
+    t[10] = (uint8_t)((k >> 16) & 0xFF);
+    t[11] = (uint8_t)((k >> 24) & 0xFF);
+    uint32_t crc = por_crc32(base + 16, k);
+    t[12] = (uint8_t)(crc & 0xFF);
+    t[13] = (uint8_t)((crc >> 8) & 0xFF);
+    t[14] = (uint8_t)((crc >> 16) & 0xFF);
+    t[15] = (uint8_t)((crc >> 24) & 0xFF);
+    memcpy(t + 16, base + 16, k);
+    expect_pbc_reject(t, 16 + k, "truncated payload", NULL);
+    free(t);
+  }
+
+  /* first payload dword = absurd constant count, CRC fixed: loader cap */
+  memcpy(m, base, len);
+  m[16] = m[17] = m[18] = m[19] = 0xFF;
+  {
+    uint32_t crc = por_crc32(m + 16, len - 16); /* over the MUTATED payload */
+
+    m[12] = (uint8_t)(crc & 0xFF);
+    m[13] = (uint8_t)((crc >> 8) & 0xFF);
+    m[14] = (uint8_t)((crc >> 16) & 0xFF);
+    m[15] = (uint8_t)((crc >> 24) & 0xFF);
+  }
+  expect_pbc_reject(m, len, "const count bomb", "unreasonable constant count");
+
+  /* byte-flip battery with CRC repaired: each flip must either be
+   * rejected cleanly or load a verifier-approved image — never crash,
+   * never read out of bounds (ASan exercises this under make test-asan). */
+  memcpy(m, base, len);
+  size_t offsets[] = {16, 17, 20, len / 2, len > 17 ? len - 1 : 16};
+  for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+    size_t off = offsets[i];
+    if (off < 16 || off >= len) continue;
+    m[off] ^= 0xA5;
+    uint32_t crc = por_crc32(m + 16, len - 16);
+    m[12] = (uint8_t)(crc & 0xFF);
+    m[13] = (uint8_t)((crc >> 8) & 0xFF);
+    m[14] = (uint8_t)((crc >> 16) & 0xFF);
+    m[15] = (uint8_t)((crc >> 24) & 0xFF);
+    char *ferr = NULL;
+    Image *got = pbc_load(m, len, &ferr); /* must not crash */
+    if (got) { image_free(got); free(got); }
+    free(ferr);
+    m[off] ^= 0xA5; /* restore for the next offset */
+  }
+  free(m);
+  free(base);
+  cs_free(&cs);
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -346,7 +493,9 @@ int main(void) {
   test_parse_program();
   test_parse_expressions();
   test_parse_errors();
+  test_parse_multi_error();
   test_parse_control();
+  test_pbc_negative();
   test_sema_ok();
   test_sema_errors();
   test_sema_closures();
