@@ -123,6 +123,7 @@ static Node **parse_params(Parser *p, int *out_n) {
 /* ---- expressions ------------------------------------------------------ */
 
 static Node *parse_expr(Parser *p);
+static Node *parse_unary(Parser *p);
 static Node *parse_stmt_in_block(Parser *p);
 
 static Node *parse_primary(Parser *p) {
@@ -283,7 +284,13 @@ static Node *parse_postfix(Parser *p) {
   return e;
 }
 
-static Node *parse_unary(Parser *p) {
+/* Nesting limits: recursive descent burns ~7 C frames per expression level
+ * and ~10 per block level. Measured (ASan): expressions crash at ~20000
+ * levels, blocks past ~10000 — reject well before that with a diagnostic. */
+#define POR_MAX_EXPR_DEPTH 12000
+#define POR_MAX_BLOCK_DEPTH 10000
+
+static Node *parse_unary_inner(Parser *p) {
   if (check(p, TK_MINUS)) {
     Node *n = nn(p, N_UNARY);
     n->op = TK_MINUS;
@@ -292,6 +299,18 @@ static Node *parse_unary(Parser *p) {
     return n->a ? n : NULL;
   }
   return parse_postfix(p);
+}
+
+static Node *parse_unary(Parser *p) {
+  if (++p->expr_depth > POR_MAX_EXPR_DEPTH) {
+    perr(p, "expression too deeply nested (limit %d)", POR_MAX_EXPR_DEPTH);
+    p->panic = 1;
+    p->expr_depth--;
+    return NULL;
+  }
+  Node *e = parse_unary_inner(p);
+  p->expr_depth--;
+  return e;
 }
 
 static Node *parse_mul(Parser *p) {
@@ -387,6 +406,7 @@ static Node *parse_expr(Parser *p) {
 /* ---- statements ------------------------------------------------------- */
 
 static Node *parse_block_until(Parser *p, const TokenKind *terms, int nterms);
+static Node *parse_block_until_inner(Parser *p, const TokenKind *terms, int nterms);
 
 static int is_term(Parser *p, const TokenKind *terms, int nterms) {
   for (int i = 0; i < nterms; i++)
@@ -634,6 +654,18 @@ static Node *parse_stmt(Parser *p) {
 Node *parse_stmt_in_block(Parser *p) { return parse_stmt(p); }
 
 static Node *parse_block_until(Parser *p, const TokenKind *terms, int nterms) {
+  if (++p->block_depth > POR_MAX_BLOCK_DEPTH) {
+    perr(p, "blocks nested too deeply (limit %d)", POR_MAX_BLOCK_DEPTH);
+    p->panic = 1;
+    p->block_depth--;
+    return NULL;
+  }
+  Node *r = parse_block_until_inner(p, terms, nterms);
+  p->block_depth--;
+  return r;
+}
+
+static Node *parse_block_until_inner(Parser *p, const TokenKind *terms, int nterms) {
   Node *block = nn(p, N_BLOCK);
   while (!p->panic && !is_term(p, terms, nterms)) {
     Node *s = parse_stmt(p);

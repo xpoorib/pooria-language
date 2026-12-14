@@ -187,7 +187,11 @@ static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
     char *cand = por_alloc(strlen(resolved) + strlen(path) + 8);
     sprintf(cand, "%s/%s", resolved, path);
     file_text = read_file_or_null(cand, &src_name);
-    if (!file_text && !strchr(path, '.')) {
+    /* Decide ".por" fallback on the BASENAME: `../lib/util` contains dots
+     * from the parent segments but has no extension. */
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    if (!file_text && !strchr(base, '.')) {
       /* try adding .por */
       char *cand2 = por_alloc(strlen(cand) + 5);
       sprintf(cand2, "%s.por", cand);

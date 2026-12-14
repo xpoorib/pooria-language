@@ -15,6 +15,9 @@ typedef struct {
   const Source *src;
   int panic;
   int at_eof;   /* panic happened at EOF (REPL: input may be incomplete) */
+  int expr_depth;  /* recursion guards: fail cleanly instead of overflowing
+                      the C stack on adversarial/deeply-nested input */
+  int block_depth;
 } Parser;
 
 void parser_init(Parser *p, const Source *src, Arena *a, DiagList *errs);

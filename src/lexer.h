@@ -50,6 +50,10 @@ typedef struct {
   const Source *src;
   size_t pos;
   DiagList *errs;  /* lexer errors appended here (may be NULL) */
+  /* incremental line/col: counters are valid up to loc_pos; each token
+   * continues the scan from there instead of rescanning from byte 0 */
+  int line, col;
+  size_t loc_pos;
   /* one-token lookahead */
   int has_peek;
   Token peek;
