@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feature/**', 'arena/**']
+  pull_request:
+    branches: [main]
+
+# least privilege: this workflow only reads the repository
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: build + test (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: make
+
+      - name: Unit + integration + package tests
+        run: make test
+
+      - name: Package-manager end-to-end (mock registry, no network)
+        run: bash tests/package.sh
+
+  asan:
+    name: ASan/UBSan + leak detection (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run everything under sanitizers
+        run: make test-asan
+
+  # NOTE on Windows: the package manager's process/filesystem layer
+  # (fork/exec, mkstemp, POSIX paths) has not been verified on Windows,
+  # so no Windows runner is claimed here. Add a windows-latest matrix
+  # entry only after the build and the full test suite are confirmed to
+  # pass on Windows (see docs/package-manager.md, "Platform support").
