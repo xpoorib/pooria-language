@@ -299,6 +299,9 @@ static void test_sema_errors(void) {
     {"while 1 do end\n", 0, "must be Bool"},
     {"let x be nil.\n", 0, "cannot infer"},
     {"let x as Any be nil.\n", 1, NULL},
+    {"let x as Text be nil.\n", 0, "cannot assign Nil to Text"},
+    {"let x as Int be nil.\n", 0, "cannot assign Nil to Int"},
+    {"let x as List[Any] be nil.\n", 0, "cannot assign Nil to List[Any]"},
     {"attempt\n let x be 1.\nrescue\n let y be 2.\nend\n", 1, NULL},
     {"let x be 1.\nset x to 2.\nset x to 3.\n", 1, NULL},
   };
@@ -485,6 +488,54 @@ static void test_pbc_negative(void) {
   cs_free(&cs);
 }
 
+/* ---- spec 5.3 compatibility matrix ------------------------------------ */
+
+static void test_type_compat(void) {
+  Arena a; arena_init(&a);
+  Type *T_int = type_int(&a), *T_num = type_num(&a), *T_bool = type_bool(&a);
+  Type *T_text = type_text(&a), *T_any = type_any(&a), *T_nil = type_nil(&a);
+  Type *T_void = type_void(&a);
+  Type *l_int = type_list(&a, T_int);
+  Type *l_num = type_list(&a, T_num);
+  Type *l_text = type_list(&a, T_text);
+  Type *l_any = type_list(&a, T_any);
+  Type *m_in = type_map(&a, T_int, T_text);
+
+  /* equality, Any both ways, Int -> Num widening */
+  CHECK(type_compatible(T_int, T_int), "Int accepts Int");
+  CHECK(type_compatible(T_num, T_int), "Num accepts Int");
+  CHECK(!type_compatible(T_int, T_num), "Int must not accept Num");
+  CHECK(type_compatible(T_any, T_text), "Any accepts Text");
+  CHECK(type_compatible(T_text, T_any), "Text accepts Any");
+  CHECK(type_compatible(T_any, T_nil), "Any accepts Nil");
+  /* nil flows ONLY into Any (5.3 rule 2) */
+  CHECK(!type_compatible(T_text, T_nil), "Text must not accept Nil");
+  CHECK(!type_compatible(T_int, T_nil), "Int must not accept Nil");
+  CHECK(!type_compatible(l_any, T_nil), "List must not accept Nil");
+  CHECK(!type_compatible(T_void, T_nil), "Void must not accept Nil");
+  /* no other implicit conversions */
+  CHECK(!type_compatible(T_int, T_bool), "Int must not accept Bool");
+  CHECK(!type_compatible(T_bool, T_int), "Bool must not accept Int");
+  CHECK(!type_compatible(T_text, T_int), "Text must not accept Int");
+  CHECK(!type_compatible(T_void, T_int), "Void must not accept Int");
+  /* list covariance */
+  CHECK(type_compatible(l_num, T_int ? type_list(&a, T_int) : NULL),
+        "List[Num] accepts List[Int]");
+  CHECK(type_compatible(l_any, l_int), "List[Any] accepts List[Int]");
+  CHECK(type_compatible(l_int, l_any), "List[Int] accepts List[Any]");
+  CHECK(!type_compatible(l_int, l_text), "List[Int] must not accept List[Text]");
+  /* map covariance */
+  CHECK(type_compatible(type_map(&a, T_num, T_text), m_in),
+        "Map[Num,Text] accepts Map[Int,Text]");
+  CHECK(!type_compatible(type_map(&a, T_text, T_text), m_in),
+        "Map[Text,Text] must not accept Map[Int,Text]");
+  /* Func and Error */
+  CHECK(type_compatible(type_func(&a), type_func(&a)), "Func accepts Func");
+  CHECK(type_compatible(T_any, type_func(&a)), "Any accepts Func");
+  CHECK(!type_compatible(T_int, type_func(&a)), "Int must not accept Func");
+  arena_free(&a);
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -499,6 +550,7 @@ int main(void) {
   test_sema_ok();
   test_sema_errors();
   test_sema_closures();
+  test_type_compat();
   printf("unit: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }
