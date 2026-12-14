@@ -327,3 +327,90 @@ GitHub Actions on `204df20`: `build + test (Ubuntu)` ✅ ·
 `build + test (Windows, MSYS2 UCRT64)` ✅ — all four suites on both
 platforms (226 + 149 + 36 + 69), 0 failures. Local Linux: same counts,
 0 warnings, `make test-asan` exit 0.
+
+
+---
+
+# Phase 0 — repository baseline audit (2026-12-14, 12-phase mission)
+
+Scope: full re-inspection under the 12-phase production mission. Prior
+addenda (Phases 1-4 of earlier rounds) remain the historical record of
+fixed findings; this section records the **current open baseline**.
+
+## 0.1 Provenance
+
+PR #6 (Windows/CI) was merged by the owner as `a8a63d0`; the platform
+then reset this session branch to `efef743` (mixed reset, working tree
+intact). Recovery verified **byte-identical** (149/149 blob hashes vs
+`origin/main`) before `git reset --hard origin/main`. All evidence below
+was collected at `a8a63d0`.
+
+## 0.2 Baseline evidence (all executed)
+
+| Gate | Result |
+|---|---|
+| `make` (gcc 12.2, -O2) | exit 0, **0 warnings** |
+| `make test` | exit 0 — unit **226/0**, pkg **149/0**, integration **36/36**, package E2E **69/69** |
+| `make test-asan` | exit 0 — 0 sanitizer findings |
+| `vscode/ npm test` | **89 passing** (after `npm install`; fresh checkouts have no `node_modules`) |
+| `make bench` | 9 cases, harness operational (machine-dependent, no cross-language claims) |
+| `examples/*.por` | stats OK, wordcount OK, **fizzbuzz FAILS to compile** |
+| GitHub Actions `main` | CI ✅ (Ubuntu, ASan, Windows) · **Package validation ❌ (exit 127)** |
+| Stubs | `fmt`/`test`/`lsp`/`dbg` exit 2 with honest message ✓ |
+| `grep TODO/FIXME/HACK src/` | none ✓ |
+
+## 0.3 Open findings (severity-classified)
+
+### Critical
+None open. All prior criticals (leaks, UAF, zip/parser attacks, nil
+conformance, Files module, count hang) are fixed with regression tests
+in earlier addenda.
+
+### High
+| ID | Finding | Evidence |
+|---|---|---|
+| H-1 | **README's opening FizzBuzz snippet does not compile** — `else` + newline + `if` is absorbed as an `else if` chain (one shared `end`), but the snippet closes each level separately | extracted ```pooria block → `por check` exit 1, `line 15: unexpected 'end' at top level` |
+| H-2 | **`examples/fizzbuzz.por` does not compile** — same defect; the flagship example is broken | `por check examples/fizzbuzz.por` exit 1 (identical diagnostic) |
+| H-3 | **Specification self-contradiction**: §6 grammar (`if_stmt := … { "else" "if" … } … "end"`, line 345) matches the parser (chain, one `end`); §11 EBNF (line 564, recursive `else ( if_stmt | block )`) mandates the nested form with per-level `end`s. README and the example follow §11 and are invalid under the implementation; §1.1 follows §6 | `spec/POORIA.md` lines 345 vs 564; parser behavior |
+| H-4 | **Package-validation workflow fails on `main`** (exit 127): step runs `./tests/pkg` but `make` builds only `all: por` — the binary never exists. Red quality gate since the workflow's introduction; raw logs live on a host unreachable from this sandbox, diagnosed from the workflow file + exit code | run `49284730854`, job `validate`, exit 127; `Makefile: all: por` |
+
+### Medium
+| ID | Finding |
+|---|---|
+| M-1 | No test or CI job compiles/runs `examples/*.por` — H-2 went undetected |
+| M-2 | VS Code extension tests (89) are **not wired into any CI workflow** |
+| M-3 | No fuzzing infrastructure (lexer/parser/`.pbc`/JSON/zip) |
+| M-4 | No macOS CI; macOS support remains "expected, unverified" |
+| M-5 | No clang CI job (GCC only) |
+| M-6 | CHANGELOG, migration guide, installation docs, tutorial, language-comparison document absent (mission Phase 11 deliverables) |
+| M-7 | REPL session growth (snippet sources + arena live for the whole session) — deferred since Phase 1, still open |
+| M-8 | Windows `curl.exe` http(s) path implemented but CI-proven only for `file://` registries (documented boundary) |
+
+### Low
+| ID | Finding |
+|---|---|
+| L-1 | `-Wformat-truncation` notes at `-O1` (5 benign sites; default `-O2` clean) |
+| L-2 | Bare-name package imports walk to the app root by design (documented F-9 scope; quoted imports confined) |
+| L-3 | Fresh checkouts need `npm install` before `vscode` tests; no contributor doc says so beyond script comments |
+
+### Informational
+- Stubs are honest (exit 2, ROADMAP pointer) — no fake functionality.
+- No `TODO/FIXME/HACK` markers in `src/`.
+- Bench harness exists with methodology + honesty rules (`bench/README.md`).
+- Prior findings F-1..F-9, P-1..P-4, T-1, S-1..S-2, D-1..D-4, W-1..W-8: all fixed and covered by tests (see earlier sections).
+
+## 0.4 Missing-test inventory
+
+1. examples compile+run gate (would catch H-2 class defects)
+2. fuzz targets (mission Phase 8)
+3. `vscode` suite in CI (M-2)
+4. clang build job (M-5)
+5. macOS job (M-4, needs a runner decision)
+6. cross-validated REPL multi-session behavior beyond the single 42-check
+
+## 0.5 Doc-vs-implementation discrepancies
+
+- H-1/H-2/H-3 (above) — the only **incorrect** claims found.
+- README lacks an Installation section (mission Phase 11).
+- No CHANGELOG/versioning policy document yet (ROADMAP has a Versioning sketch).
+- All other README/ROADMAP/spec claims re-verified against source this round (tests counts, package commands, limits, stubs) and match.
