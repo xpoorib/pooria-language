@@ -287,6 +287,53 @@ assert_grep "lock sha256" "\"sha256\": \"$SHA_HELLO\"" "$TMP/app/pooria.lock"
 assert_grep "lock registry" "\"registry\": \"$REG\"" "$TMP/app/pooria.lock"
 assert_grep "lock resolved repo" '"resolved": "https://github.com/example/hello"' "$TMP/app/pooria.lock"
 
+# --- F-9: installed-package import containment ---------------------------
+# Third-party package code must not import files outside its own package
+# directory; a file that exists just outside the package is still refused.
+mkdir -p "$TMP/f9/src"
+cat > "$TMP/f9/pooria.json" <<'EOF'
+{ "name": "f9app", "version": "0.1.0",
+  "dependencies": { "hello": "1.0.0" } }
+EOF
+cat > "$TMP/f9/src/main.pooria" <<'EOF'
+use hello.
+print(hello.greet("world")).
+EOF
+check "f9 install" 0 "(ignore)" \
+  bash -c "cd '$TMP/f9' && '$POR' install --registry '$REG'"
+check "f9 baseline run" 0 "hello, world!" \
+  bash -c "cd '$TMP/f9' && '$POR' run src/main.pooria"
+
+# a file that escape would resolve to, if containment did not exist
+cat > "$TMP/f9/.pooria/escape.por" <<'EOF'
+function greet(name as Text) as Text
+  return "ESCAPED".
+end
+EOF
+cat > "$TMP/f9/.pooria/packages/hello/1.0.0/src/main.pooria" <<'EOF'
+use "../../../../escape.por".
+function greet(name as Text) as Text
+  return "hello, " + name + "!".
+end
+EOF
+check_msg "f9 escape refused" 1 "escapes package 'hello'" \
+  bash -c "cd '$TMP/f9' && '$POR' run src/main.pooria"
+
+# quoted imports inside the package (own directory) still work
+cat > "$TMP/f9/.pooria/packages/hello/1.0.0/src/side.por" <<'EOF'
+function side_greet(name as Text) as Text
+  return "hello, " + name + "!".
+end
+EOF
+cat > "$TMP/f9/.pooria/packages/hello/1.0.0/src/main.pooria" <<'EOF'
+use "./side.por".
+function greet(name as Text) as Text
+  return side.side_greet(name).
+end
+EOF
+check "f9 same-package import" 0 "hello, world!" \
+  bash -c "cd '$TMP/f9' && '$POR' run src/main.pooria"
+
 # --- search / info --------------------------------------------------------
 check "search" 0 "$(printf '%-32s %-12s %s' hello 1.0.0 greetings)" \
   bash -c "cd '$TMP/app' && '$POR' search greetings --registry '$REG'"

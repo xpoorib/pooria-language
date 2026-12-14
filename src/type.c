@@ -73,7 +73,10 @@ int type_compatible(Type *want, Type *got) {
   if (want->kind == TY_POISON || got->kind == TY_POISON) return 1;
   if (want == got || type_eq(want, got)) return 1;
   if (want->kind == TY_ANY) return 1;
-  if (got->kind == TY_ANY || got->kind == TY_NIL) return 1; /* nil flows only into Any */
+  if (got->kind == TY_ANY) return 1;
+  /* nil flows ONLY into Any (spec 5.3 rule 2); everywhere else a Nil
+   * value in a typed slot is a compile error, not a runtime surprise. */
+  if (got->kind == TY_NIL) return want->kind == TY_ANY;
   if (want->kind == TY_NUM && got->kind == TY_INT) return 1; /* widening */
   if (want->kind == TY_LIST && got->kind == TY_LIST)
     return type_compatible(want->arg0, got->arg0);

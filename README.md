@@ -71,7 +71,7 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 | Standard library | ✅ Core/Math/Strings/Collections/IO/Files/Time (`lib/*.por`, embedded) |
 | CLI (`por`) + REPL | ✅ |
 | Package manager | ✅ `init/install/remove/update/list/search/info/verify/publish/validate`, lockfile, SHA-256 integrity, offline cache, local+remote registries |
-| Automated tests | ✅ 165 language unit + 149 package unit checks; 31 integration + 65 package-manager E2E tests |
+| Automated tests | ✅ 226 language unit + 149 package unit checks; 36 integration + 69 package-manager E2E tests |
 | Networking, debugger, LSP, VS Code extension | ❌ not yet (see ROADMAP.md) |
 | Self-hosting | ❌ not yet (staged plan in ROADMAP.md — never claimed before demonstrated) |
 
@@ -90,6 +90,7 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 ```sh
 make test               # tests/unit.c + tests/pkg.c + integration + package
 make test-asan          # everything again under ASan/UBSan with leak detection
+make bench              # reproducible micro-benchmarks (bench/README.md)
 ```
 
 The integration suite drives the real `por` binary over golden programs:
@@ -135,6 +136,10 @@ docs/             architecture notes, roadmap
   how to run one (including a local mock).
 - **[docs/package-security.md](docs/package-security.md)** — threat model,
   guarantees, and the honest list of residual risks.
+- **[bench/README.md](bench/README.md)** — micro-benchmark harness: measure
+  before optimizing; machine-dependent numbers, no cross-language claims.
+- **[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)** — build, test, style and
+  the ground rules for changes (no fake features, no weakened tests).
 - **[ROADMAP.md](ROADMAP.md)** — staged plan toward self-hosting and the tool
   ecosystem (only shipped things are claimed).
 

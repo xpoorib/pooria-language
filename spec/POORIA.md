@@ -273,7 +273,8 @@ type := "Int" | "Num" | "Bool" | "Text" | "Void" | "Nil"
 The checker accepts value of type `B` where `A` is required when:
 
 1. `A == B`, or
-2. `A == Any`, or `B == Any` / `B == Nil` (nil flows only into `Any`), or
+2. `A == Any`, or `B == Any`, or `B == Nil` with `A == Any` — nil flows
+   only into `Any` (a `let x as Text be nil.` is a compile error), or
 3. `A` is `Num` and `B` is `Int` (widening), or
 4. both are `List[·]` and their element types are compatible (covariant), or
 5. both are `Map[·,·]` and key/element types are compatible, or
@@ -470,6 +471,8 @@ use_stmt := "use" ( IDENT | STRING ) "."
 * `use Math.` imports the standard-library module `Math`.
 * `use "helpers".` imports the sibling file `helpers.por` (a path relative
   to the importing file, `.por` optional).
+* `use name.` also resolves to a package installed by `por install`
+  (lock-pinned; see `docs/package-manager.md`).
 
 Rules:
 
@@ -480,6 +483,10 @@ Rules:
    module are exported and reachable as `Name.member`.
 4. The importing module must `use` a name before referring to it; otherwise
    the name is unresolved.
+5. Code inside an installed package may only import files within that
+   package's directory: a quoted relative import that resolves outside
+   `.pooria/packages/<name>/<version>/` is a compile error. Project code
+   keeps free relative traversal.
 
 ```pooria
 use Math.
@@ -512,6 +519,11 @@ expression nesting while parsing, 16000 levels of expression nesting during
 type analysis (e.g. very long `a+b+c+...` chains), or 10000 levels of block
 nesting (`if`/`while`/function bodies). Generated code stays far below all
 three; see `docs/ENGINEERING_AUDIT.md` for the measurements behind them.
+
+Diagnostics: the parser reports up to 10 syntax errors per file — after a
+failed statement it resynchronizes at that statement's terminating `.`
+so later statements are reported too — then stops; semantic analysis,
+which walks the recovered-or-failed parse, reports every error it finds.
 
 ---
 
@@ -577,3 +589,73 @@ primary      := INT | FLOAT | STRING | "true" | "false" | "nil" | IDENT
               | IDENT "{" [ IDENT ":" expr { "," expr ":" expr } ] "}"
               | "function" "(" [ params ] ")" [ "as" type ] block "end"
 ```
+
+
+---
+
+## 12. Standard library
+
+The standard library is embedded from `lib/*.por` at build time and loaded
+on demand: `use Math.` brings the module into scope, and its members are
+reached **qualified** — `Math.sqrt(2.0)` (cross-module calls are always
+qualified; a bare name resolves only within the same module or the
+prelude). Natives raise catchable `Error` values (`fault` for bad
+arguments and bounds, `io` for filesystem failures) — see §6.4.
+
+### 12.1 Math
+
+`sqrt sin cos tan exp log pow atan2` (`log` is the **natural** logarithm),
+`abs` (`Num`; `iabs` for `Int`), `min max clamp` (`Num`), `sign` (`Int`:
+-1/0/1), `floor ceil round trunc` (`Num` → `Int`), `min_num max_num
+abs_num` (native spellings of the `Num` operations).
+
+### 12.2 Strings
+
+`length slice find contains replace split upper lower trim starts_with
+ends_with join repeat reverse capitalize count`.
+
+Edge semantics (all covered by tests):
+
+- Indices and lengths are in **code points**, not bytes.
+- `slice(t, from, to)` clamps: `from < 0` → 0, `to > len` → len,
+  `to < from` → empty string.
+- `find` returns a code-point index, `-1` when absent; empty needle → 0.
+- `replace` with an empty pattern returns the text unchanged.
+- `split(t, "")` splits into single code points; other splits keep empty
+  fields.
+- `count(t, sub)` counts **non-overlapping** occurrences and returns 0 for
+  an empty `sub` (it never hangs on it).
+- `repeat` guards: negative count, count > 10⁷, or result > 10⁸ bytes
+  raise `fault`.
+
+### 12.3 Collections
+
+`push pop insert remove_at index_of contains keys values has remove
+reverse concat sort sum map_list filter reduce any all` over `List`/`Map`,
+plus the comparison natives `cmp` and `eq` (total ordering across types).
+
+- `sort` is a stable-for-scalars in-place insertion sort: it mutates and
+  returns the same list; `cmp` orders mixed element types deterministically.
+- `insert`/`remove_at` raise `fault` on out-of-range indices.
+- `map_list filter reduce any all` take a typed anonymous function
+  (`function(x as Int) as Int … end`).
+- `sum` is `List[Int]` → `Int`; empty list → 0.
+
+### 12.4 IO
+
+`line()` reads a line from stdin; `die(msg)` prints `error: msg` and
+exits with status 1.
+
+### 12.5 Files
+
+`read write append exists remove mkdir is_file is_dir list read_lines`.
+All paths are `Text`. `read`/`write`/`append`/`remove` raise `io` errors
+on failure (catchable with `attempt`/`rescue`); `exists` returns `false`
+rather than raising. `read_lines` splits on `\n`.
+
+### 12.6 Time
+
+`now()` wall-clock milliseconds (`Int`), `clock()` **monotonic** seconds
+(`Num`), `elapsed(start)` seconds since a `clock()` reading, `sleep(ms)`
+(rejects negative values), `date()` a `Map` of local time: `year, month
+(1-12), day, hour, minute, second, weekday (0 = Sunday)`.

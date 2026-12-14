@@ -751,19 +751,49 @@ static void parser_finish(Parser *p) {
   p->cur.kind = TK_EOF;
 }
 
+/* Error recovery: after a failed top-level item, skip to the end of the
+ * broken statement (its terminating '.') so later statements can be
+ * parsed and reported too. Always consumes at least one token, so the
+ * parse loop can never spin. */
+static void sync_top(Parser *p) {
+  if (check(p, TK_EOF)) return;
+  if (check(p, TK_DOT_END)) { advance(p); return; }
+  advance(p);
+  int guard = 0;
+  while (!check(p, TK_EOF) && guard++ < 1000000) {
+    if (check(p, TK_DOT_END)) { advance(p); return; }
+    advance(p);
+  }
+}
+
+/* Maximum syntax errors reported per file; recovery stops after this so
+ * a single garbage file cannot flood the output (documented in spec §9). */
+#define PARSE_MAX_ERRORS 10
+
 Node *parse_program(Parser *p) {
   Node *prog = node_new(p->a, N_PROGRAM, 1, 1, p->src->name);
-  while (!p->panic && !check(p, TK_EOF)) {
+  int errors = 0;
+  while (!check(p, TK_EOF)) {
     if (check(p, TK_END) || check(p, TK_ELSE) || check(p, TK_RESCUE)) {
       perr(p, "unexpected %s at top level", token_kind_name(p->cur.kind));
-      break;
+      if (++errors >= PARSE_MAX_ERRORS) break;
+      p->panic = 0; /* let the next statement report its own error */
+      sync_top(p);
+      continue;
     }
     Node *item = parse_item(p);
-    if (!item) break;
+    if (!item) {
+      if (++errors >= PARSE_MAX_ERRORS) break;
+      p->panic = 0;
+      sync_top(p);
+      continue;
+    }
     list_push(p, &prog->items, &prog->n_items, item);
   }
   parser_finish(p);
-  if (p->panic) return NULL;
+  /* Contract unchanged: any syntax error => NULL (compile stops before
+   * sema/codegen); recovery only exists to REPORT more of them. */
+  if (p->panic || errors > 0) return NULL;
   return prog;
 }
 

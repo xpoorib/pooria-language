@@ -168,6 +168,84 @@ static char *read_file_or_null(const char *path, char **out_name) {
   return buf_take(&b);
 }
 
+/* ---- F-9: installed-package import containment ------------------------
+ * When the importing file lives inside .pooria/packages/<name>/<version>/,
+ * quoted relative imports must resolve to files inside that same package
+ * directory. Project files keep free relative traversal; only third-party
+ * package code is confined. Lexical normalization is sufficient because the
+ * installer never creates symlinks inside package directories. */
+
+/* If dir is inside a package dir, write "<prefix>/.pooria/packages/<n>/<v>"
+ * into out and return 1; otherwise return 0. */
+static int package_root_of(const char *dir, char *out, size_t outsz) {
+  const char *mark = ".pooria/packages/";
+  const char *hit = strstr(dir, mark);
+  if (!hit) return 0;
+  const char *s = hit + strlen(mark);
+  const char *slash1 = strchr(s, '/');
+  if (!slash1) return 0;
+  const char *ver = slash1 + 1;
+  const char *slash2 = strchr(ver, '/');
+  size_t n = slash2 ? (size_t)(slash2 - dir) : strlen(dir);
+  if (n + 1 > outsz) return 0;
+  memcpy(out, dir, n);
+  out[n] = 0;
+  return 1;
+}
+
+/* Lexically normalize a path: collapse "//", ".", and "x/.." pairs.
+ * Returns malloc'd string; NULL if ".." climbs above the root. */
+static char *path_normalize(const char *path) {
+  enum { MAXSEGS = 256 };
+  const char *segs[MAXSEGS];
+  size_t lens[MAXSEGS];
+  int n = 0;
+  int absolute = path[0] == '/';
+  const char *s = path;
+  while (*s) {
+    while (*s == '/') s++;
+    if (!*s) break;
+    const char *e = s;
+    while (*e && *e != '/') e++;
+    size_t len = (size_t)(e - s);
+    if (len == 1 && s[0] == '.') {
+      /* skip "." */
+    } else if (len == 2 && s[0] == '.' && s[1] == '.') {
+      if (n == 0) {
+        if (absolute) return NULL; /* above root */
+      } else {
+        n--; /* pop */
+      }
+    } else {
+      if (n >= MAXSEGS) return NULL;
+      segs[n] = s;
+      lens[n] = len;
+      n++;
+    }
+    s = e;
+  }
+  size_t total = absolute ? 1 : 0;
+  for (int i = 0; i < n; i++) total += lens[i] + (i ? 1 : 0);
+  char *out = por_alloc(total + 1);
+  size_t k = 0;
+  if (absolute) out[k++] = '/';
+  for (int i = 0; i < n; i++) {
+    if (i) out[k++] = '/';
+    memcpy(out + k, segs[i], lens[i]);
+    k += lens[i];
+  }
+  out[k] = 0;
+  return out;
+}
+
+/* 1 if child equals root or lives under it. */
+static int path_within(const char *root, const char *child) {
+  size_t rl = strlen(root);
+  if (strncmp(root, child, rl) != 0) return 0;
+  return child[rl] == 0 || child[rl] == '/' ||
+         (rl > 0 && root[rl - 1] == '/');
+}
+
 /* forward */
 static ModuleInfo *compile_unit(CompileSession *cs, Source *src, const char *key,
                                 const char *display, const char *from_dir,
@@ -187,6 +265,33 @@ static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
     resolved = por_strdup(from_dir && *from_dir ? from_dir : ".");
     char *cand = por_alloc(strlen(resolved) + strlen(path) + 8);
     sprintf(cand, "%s/%s", resolved, path);
+    /* F-9: inside an installed package, quoted imports may not escape it. */
+    char pkgroot[768];
+    if (package_root_of(resolved, pkgroot, sizeof pkgroot)) {
+      char *norm = path_normalize(cand);
+      char *rnorm = path_normalize(pkgroot);
+      int escape = !norm || !rnorm || !path_within(rnorm, norm);
+      free(norm);
+      free(rnorm);
+      if (escape) {
+        const char *pn = strstr(pkgroot, ".pooria/packages/");
+        pn = pn ? pn + strlen(".pooria/packages/") : "?";
+        char pname[128];
+        size_t nlen = 0;
+        while (pn[nlen] && pn[nlen] != '/' && nlen + 1 < sizeof pname) {
+          pname[nlen] = pn[nlen];
+          nlen++;
+        }
+        pname[nlen] = 0;
+        diags_add(&cs->errs, NULL, line, col,
+                  "import \"%s\" escapes package '%s' "
+                  "(package code may only import its own files)",
+                  path, pname);
+        free(resolved);
+        free(cand);
+        return NULL;
+      }
+    }
     file_text = read_file_or_null(cand, &src_name);
     /* Decide ".por" fallback on the BASENAME: `../lib/util` contains dots
      * from the parent segments but has no extension. */

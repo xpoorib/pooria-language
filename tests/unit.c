@@ -4,6 +4,8 @@
 #include "lexer.h"
 #include "parser.h"
 #include "ast.h"
+#include "compile.h"
+#include "bc.h"
 
 static int failures = 0, checks = 0;
 
@@ -297,6 +299,9 @@ static void test_sema_errors(void) {
     {"while 1 do end\n", 0, "must be Bool"},
     {"let x be nil.\n", 0, "cannot infer"},
     {"let x as Any be nil.\n", 1, NULL},
+    {"let x as Text be nil.\n", 0, "cannot assign Nil to Text"},
+    {"let x as Int be nil.\n", 0, "cannot assign Nil to Int"},
+    {"let x as List[Any] be nil.\n", 0, "cannot assign Nil to List[Any]"},
     {"attempt\n let x be 1.\nrescue\n let y be 2.\nend\n", 1, NULL},
     {"let x be 1.\nset x to 2.\nset x to 3.\n", 1, NULL},
   };
@@ -338,6 +343,199 @@ static void test_sema_closures(void) {
   arena_free(&a);
 }
 
+/* ---- parser error recovery -------------------------------------------- */
+
+static void test_parse_multi_error(void) {
+  /* Two independent statement errors: recovery must report BOTH, while
+   * the program itself still fails (NULL) exactly as before. */
+  Arena a; arena_init(&a);
+  DiagList errs; diags_init(&errs);
+  Node *prog = parse_str(&a, &errs,
+                         "let x be .\n"
+                         "let y be .\n"
+                         "use 123.\n"
+                         "print(1).\n");
+  CHECK(prog == NULL, "program with syntax errors must not parse");
+  CHECK(errs.len == 3, "expected 3 syntax errors, got %d", errs.len);
+  diags_free(&errs);
+  arena_free(&a);
+
+  /* Error cap: a file full of broken statements stops at 10 reports. */
+  static const char *broken =
+    "let a be .\nlet b be .\nlet c be .\nlet d be .\nlet e be .\n"
+    "let f be .\nlet g be .\nlet h be .\nlet i be .\nlet j be .\n"
+    "let k be .\nlet l be .\nprint(1).\n";
+  arena_init(&a);
+  diags_init(&errs);
+  prog = parse_str(&a, &errs, broken);
+  CHECK(prog == NULL, "capped program must not parse");
+  CHECK(errs.len == 10, "error cap must stop at 10, got %d", errs.len);
+  diags_free(&errs);
+  arena_free(&a);
+}
+
+/* ---- malformed .pbc: format/verifier negative battery ------------------ */
+
+/* Load mutated bytes; must fail cleanly (NULL + message), never crash. */
+static void expect_pbc_reject(const uint8_t *data, size_t len,
+                              const char *label, const char *needle) {
+  char *err = NULL;
+  Image *im = pbc_load(data, len, &err);
+  CHECK(im == NULL, "%s: malformed bytecode was accepted", label);
+  if (im) { image_free(im); free(im); }
+  CHECK(err != NULL, "%s: rejected without a message", label);
+  if (err && needle)
+    CHECK(strstr(err, needle) != NULL, "%s: message '%s' lacks '%s'",
+          label, err, needle);
+  free(err);
+}
+
+static void test_pbc_negative(void) {
+  CompileSession cs;
+  cs_init(&cs);
+  char *err = NULL;
+  Image *src = cs_compile_string(&cs, "<pbc-test>",
+                                 "let x be 41.\nprint(x + 1).\n", &err);
+  CHECK(src != NULL, "compile base program: %s", err ? err : "?");
+  if (!src) { cs_free(&cs); return; }
+
+  size_t len = 0;
+  uint8_t *base = pbc_serialize(src, &len);
+  CHECK(base != NULL && len > 16, "serialize base program");
+  if (!base) { cs_free(&cs); return; }
+
+  /* too small for a header */
+  expect_pbc_reject(base, 0, "empty", "too small");
+  expect_pbc_reject(base, 8, "short header", "too small");
+  expect_pbc_reject(base, 15, "15 bytes", "too small");
+
+  /* bad magic */
+  uint8_t *m = malloc(len);
+  memcpy(m, base, len);
+  m[0] = 'X';
+  expect_pbc_reject(m, len, "bad magic", "bad magic");
+
+  /* unsupported version */
+  memcpy(m, base, len);
+  m[4] = (uint8_t)(POR_PBC_VERSION + 1);
+  expect_pbc_reject(m, len, "bad version", "unsupported bytecode version");
+
+  /* payload length field disagrees with actual size */
+  memcpy(m, base, len);
+  m[8]++;
+  expect_pbc_reject(m, len, "length field", "length field mismatch");
+
+  /* checksum corruption */
+  memcpy(m, base, len);
+  m[12] ^= 0xFF;
+  expect_pbc_reject(m, len, "crc flip", "checksum mismatch");
+
+  /* truncation with a self-consistent header (CRC recomputed): the
+   * structural readers must reject it, not read past the buffer. */
+  if (len > 20) {
+    size_t k = len - 16 - 3; /* drop 3 payload bytes */
+    uint8_t *t = malloc(16 + k);
+    memcpy(t, base, 16);
+    t[8] = (uint8_t)(k & 0xFF);
+    t[9] = (uint8_t)((k >> 8) & 0xFF);
+    t[10] = (uint8_t)((k >> 16) & 0xFF);
+    t[11] = (uint8_t)((k >> 24) & 0xFF);
+    uint32_t crc = por_crc32(base + 16, k);
+    t[12] = (uint8_t)(crc & 0xFF);
+    t[13] = (uint8_t)((crc >> 8) & 0xFF);
+    t[14] = (uint8_t)((crc >> 16) & 0xFF);
+    t[15] = (uint8_t)((crc >> 24) & 0xFF);
+    memcpy(t + 16, base + 16, k);
+    expect_pbc_reject(t, 16 + k, "truncated payload", NULL);
+    free(t);
+  }
+
+  /* first payload dword = absurd constant count, CRC fixed: loader cap */
+  memcpy(m, base, len);
+  m[16] = m[17] = m[18] = m[19] = 0xFF;
+  {
+    uint32_t crc = por_crc32(m + 16, len - 16); /* over the MUTATED payload */
+
+    m[12] = (uint8_t)(crc & 0xFF);
+    m[13] = (uint8_t)((crc >> 8) & 0xFF);
+    m[14] = (uint8_t)((crc >> 16) & 0xFF);
+    m[15] = (uint8_t)((crc >> 24) & 0xFF);
+  }
+  expect_pbc_reject(m, len, "const count bomb", "unreasonable constant count");
+
+  /* byte-flip battery with CRC repaired: each flip must either be
+   * rejected cleanly or load a verifier-approved image — never crash,
+   * never read out of bounds (ASan exercises this under make test-asan). */
+  memcpy(m, base, len);
+  size_t offsets[] = {16, 17, 20, len / 2, len > 17 ? len - 1 : 16};
+  for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
+    size_t off = offsets[i];
+    if (off < 16 || off >= len) continue;
+    m[off] ^= 0xA5;
+    uint32_t crc = por_crc32(m + 16, len - 16);
+    m[12] = (uint8_t)(crc & 0xFF);
+    m[13] = (uint8_t)((crc >> 8) & 0xFF);
+    m[14] = (uint8_t)((crc >> 16) & 0xFF);
+    m[15] = (uint8_t)((crc >> 24) & 0xFF);
+    char *ferr = NULL;
+    Image *got = pbc_load(m, len, &ferr); /* must not crash */
+    if (got) { image_free(got); free(got); }
+    free(ferr);
+    m[off] ^= 0xA5; /* restore for the next offset */
+  }
+  free(m);
+  free(base);
+  cs_free(&cs);
+}
+
+/* ---- spec 5.3 compatibility matrix ------------------------------------ */
+
+static void test_type_compat(void) {
+  Arena a; arena_init(&a);
+  Type *T_int = type_int(&a), *T_num = type_num(&a), *T_bool = type_bool(&a);
+  Type *T_text = type_text(&a), *T_any = type_any(&a), *T_nil = type_nil(&a);
+  Type *T_void = type_void(&a);
+  Type *l_int = type_list(&a, T_int);
+  Type *l_num = type_list(&a, T_num);
+  Type *l_text = type_list(&a, T_text);
+  Type *l_any = type_list(&a, T_any);
+  Type *m_in = type_map(&a, T_int, T_text);
+
+  /* equality, Any both ways, Int -> Num widening */
+  CHECK(type_compatible(T_int, T_int), "Int accepts Int");
+  CHECK(type_compatible(T_num, T_int), "Num accepts Int");
+  CHECK(!type_compatible(T_int, T_num), "Int must not accept Num");
+  CHECK(type_compatible(T_any, T_text), "Any accepts Text");
+  CHECK(type_compatible(T_text, T_any), "Text accepts Any");
+  CHECK(type_compatible(T_any, T_nil), "Any accepts Nil");
+  /* nil flows ONLY into Any (5.3 rule 2) */
+  CHECK(!type_compatible(T_text, T_nil), "Text must not accept Nil");
+  CHECK(!type_compatible(T_int, T_nil), "Int must not accept Nil");
+  CHECK(!type_compatible(l_any, T_nil), "List must not accept Nil");
+  CHECK(!type_compatible(T_void, T_nil), "Void must not accept Nil");
+  /* no other implicit conversions */
+  CHECK(!type_compatible(T_int, T_bool), "Int must not accept Bool");
+  CHECK(!type_compatible(T_bool, T_int), "Bool must not accept Int");
+  CHECK(!type_compatible(T_text, T_int), "Text must not accept Int");
+  CHECK(!type_compatible(T_void, T_int), "Void must not accept Int");
+  /* list covariance */
+  CHECK(type_compatible(l_num, T_int ? type_list(&a, T_int) : NULL),
+        "List[Num] accepts List[Int]");
+  CHECK(type_compatible(l_any, l_int), "List[Any] accepts List[Int]");
+  CHECK(type_compatible(l_int, l_any), "List[Int] accepts List[Any]");
+  CHECK(!type_compatible(l_int, l_text), "List[Int] must not accept List[Text]");
+  /* map covariance */
+  CHECK(type_compatible(type_map(&a, T_num, T_text), m_in),
+        "Map[Num,Text] accepts Map[Int,Text]");
+  CHECK(!type_compatible(type_map(&a, T_text, T_text), m_in),
+        "Map[Text,Text] must not accept Map[Int,Text]");
+  /* Func and Error */
+  CHECK(type_compatible(type_func(&a), type_func(&a)), "Func accepts Func");
+  CHECK(type_compatible(T_any, type_func(&a)), "Any accepts Func");
+  CHECK(!type_compatible(T_int, type_func(&a)), "Int must not accept Func");
+  arena_free(&a);
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -346,10 +544,13 @@ int main(void) {
   test_parse_program();
   test_parse_expressions();
   test_parse_errors();
+  test_parse_multi_error();
   test_parse_control();
+  test_pbc_negative();
   test_sema_ok();
   test_sema_errors();
   test_sema_closures();
+  test_type_compat();
   printf("unit: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

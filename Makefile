@@ -42,6 +42,12 @@ test: por tests/unit tests/pkg
 	bash tests/integration.sh
 	bash tests/package.sh
 
+# Reproducible micro-benchmarks (see bench/README.md; measure before
+# optimizing, never quote these as cross-language claims)
+.PHONY: bench
+bench: por
+	bash bench/run.sh
+
 # Full suite under AddressSanitizer + UndefinedBehaviorSanitizer
 # (leak detection is on: any leak fails the run).
 ASAN_CFLAGS = -std=c11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc
