@@ -253,6 +253,11 @@ static void emit_expr(Codegen *cg, Node *e) {
         case TK_GE: op = OP_GE; break;
       }
       emit(cg, op, 0, 0, 0, e->line);
+      /* spec 5.3: arithmetic through Any is statically Num; materialize
+       * so an all-Int runtime pair yields a Num value */
+      if (e->type && e->type->kind == TY_NUM &&
+          (e->a->type->kind == TY_ANY || e->b->type->kind == TY_ANY))
+        emit(cg, OP_TONUM, 0, 0, 0, e->line);
       break;
     }
     case N_WIDEN:

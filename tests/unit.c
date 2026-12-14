@@ -259,6 +259,15 @@ static void test_sema_ok(void) {
     "let f be function(n as Int) as Int\n return n + 1.\nend.\nlet g be f(1).\n",
     "function fact(n as Int) as Int\n if n <= 1 then return 1.\n end\n return n * fact(n - 1).\nend\n",
     "let x as Num be 3.\n",             /* Int -> Num widening */
+    /* top-level function signatures are hoisted: mutual recursion */
+    "function even(n as Int) as Bool\n if n == 0 then return true. end\n"
+    " return odd(n - 1).\nend\n"
+    "function odd(n as Int) as Bool\n if n == 0 then return false. end\n"
+    " return even(n - 1).\nend\n"
+    "let r be even(4).\n",
+    /* spec 5.3: arithmetic/comparison through Any (static side) */
+    "let a as Any be 1.\nlet b be a + 2.5.\nlet c be a * 3.\n"
+    "let d be a < 10.\n",
     "let e be 1 / 0.\n",                /* arithmetic type-wise fine */
     "fix PI be 3.\n",
     "let b be not (1 < 2) and true or false.\n",
@@ -279,6 +288,7 @@ static void test_sema_errors(void) {
     {"let x be 1.\nset y to 2.\n", 0, "undeclared"},
     {"let x be 1.\nx = 2.\n", 0, NULL},              /* parser error on '=' */
     {"let x be 1 + true.\n", 0, "requires two Int"},
+    {"let a as Any be 1.\nlet x be a + \"s\".\n", 0, "requires two Int"},
     {"let x be 1.\nset x to \"s\".\n", 0, "cannot assign"},
     {"function f() as Int\nend\n", 0, "without returning"},
     {"function f() as Int\n return \"s\".\nend\n", 0, "cannot assign"},

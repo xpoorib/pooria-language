@@ -423,5 +423,32 @@ EOF
 check "files-roundtrip" 0 "$(printf 'true\n[a, b, c]\ntrue\ntrue\n4\ntrue\nfalse\ncaught-io')" \
   $POR run "$TMP/files.por"
 
+# --- Phase 2: top-level function hoisting (mutual recursion) -----------
+cat > "$TMP/mr.por" <<'EOF'
+function even(n as Int) as Bool
+  if n == 0 then return true. end
+  return odd(n - 1).
+end
+function odd(n as Int) as Bool
+  if n == 0 then return false. end
+  return even(n - 1).
+end
+print(even(10)).
+print(odd(10)).
+EOF
+check "mutual-recursion" 0 "$(printf 'true\nfalse')" $POR run "$TMP/mr.por"
+
+# --- Phase 2: arithmetic/comparison through Any (spec 5.3) --------------
+cat > "$TMP/any.por" <<'EOF'
+let a as Any be 1.
+let b be a + 2.5.
+print(b).
+let c be a + 3.
+print(c).
+let d as Any be 9.
+print(d < 10).
+EOF
+check "any-arithmetic" 0 "$(printf '3.5\n4.0\ntrue')" $POR run "$TMP/any.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
