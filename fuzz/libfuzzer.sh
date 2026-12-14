@@ -19,6 +19,12 @@ if ! command -v "$CC_BIN" >/dev/null 2>&1; then
 fi
 echo "fuzz: compiler = $($CC_BIN --version | head -1)"
 
+# src/stdlib_gen.c is generated (lib/*.por -> C) and not in the checkout
+if ! make src/stdlib_gen.c; then
+  echo "::error::fuzz: failed to generate src/stdlib_gen.c"
+  exit 2
+fi
+
 CORE="src/common.c src/source.c src/lexer.c src/type.c src/parser.c src/sema.c src/codegen.c src/lower.c src/bc.c src/format.c src/verify.c src/value.c src/gc.c src/vm.c src/natives.c src/stdlib_gen.c src/compile.c src/disasm.c"
 PKG="src/fs.c src/sha256.c src/json.c src/semver.c src/manifest.c src/lockfile.c src/zip.c src/http.c src/registry.c src/resolver.c src/pkgman.c src/publish.c src/cmd_pkg.c"
 
