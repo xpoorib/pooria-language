@@ -54,7 +54,7 @@ jobs:
             mingw-w64-ucrt-x86_64-python
 
       - name: Build
-        run: make PYTHON=python
+        run: make PYTHON=python por tests/unit tests/pkg
 
       # split per suite so a Windows-only failure names itself
       - name: Diagnostics
