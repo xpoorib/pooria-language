@@ -6,6 +6,11 @@ PYTHON  ?= python3
 EXEEXT  :=
 ifeq ($(OS),Windows_NT)
 EXEEXT  := .exe
+# Windows threads default to a 1 MB stack; the documented nesting guards
+# (spec section 9: 12000/16000/10000) are tuned against the 8 MB default
+# on POSIX, so reserve the same here or deep inputs overflow the C stack
+# before our own diagnostic can fire.
+LDFLAGS += -Wl,--stack,8388608
 endif
 CFLAGS  ?= -std=c11 -Wall -Wextra -O2 -g
 CFLAGS  += -Isrc
