@@ -54,10 +54,16 @@ static char *mktmp(const char *tag) {
   roots[nroots++] = "/tmp";
   static unsigned seq;
   char tmpl[512];
+  char root[512];
   for (int r = 0; r < nroots; r++) {
+    /* forward slashes: the Windows CRT accepts them everywhere, and the
+     * paths also land in file:// URLs embedded in JSON fixtures, where
+     * backslashes would be invalid escapes */
+    snprintf(root, sizeof root, "%s", roots[r]);
+    for (char *q = root; *q; q++) if (*q == '\\') *q = '/';
     int usable = 1;
     for (int t = 0; t < 1000; t++) {
-      snprintf(tmpl, sizeof tmpl, "%s/por-%s-%u", roots[r], tag, seq++);
+      snprintf(tmpl, sizeof tmpl, "%s/por-%s-%u", root, tag, seq++);
       if (mkdir(tmpl, 0700) == 0) return por_strdup(tmpl);
       if (errno != EEXIST) { usable = 0; break; }
     }
