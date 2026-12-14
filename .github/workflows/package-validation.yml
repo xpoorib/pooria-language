@@ -51,12 +51,17 @@ jobs:
         run: |
           set -eu
           found=0
+          # Scope: package manifests/lockfiles only. vscode/snippets/
+          # pooria.json is a VS Code snippet collection, not a package
+          # manifest (this workflow previously failed on every run by
+          # validating it as one).
           while IFS= read -r f; do
             found=1
             echo "validating $f"
             ./por validate "$f"
-          done < <(find . -name pooria.json -o -name pooria.lock | grep -v '/\.pooria/' || true)
-          if [ "$found" = 0 ]; then echo "no manifests/lockfiles in tree (ok)"; fi
+          done < <(find . -name pooria.json -o -name pooria.lock \
+                   | grep -v '/\.pooria/' | grep -v '^\./vscode/' || true)
+          if [ "$found" = 0 ]; then echo "no package manifests/lockfiles in tree (ok)"; fi
 
       - name: Validate committed .ppkg archives
         run: |

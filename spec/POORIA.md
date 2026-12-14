@@ -445,6 +445,12 @@ to_int(v as Text) as Int      # parse; raises on bad input
 to_num(v as Text) as Num      # parse; raises on bad input
 ```
 
+Formatting of container values (`print`, `to_text`, diagnostics) is
+**depth-limited to 64**: a value nested more deeply — for example a
+list that contains itself — prints as `[...]` / `{...}` at the limit
+instead of recursing forever. Ordinary programs (nesting far below 64)
+are unaffected.
+
 ### 7.2 Operator precedence (lowest to highest)
 
 | Level | Operators | Associativity |

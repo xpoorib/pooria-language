@@ -164,6 +164,63 @@ check "undef-name" 1 "(ignore)" $POR check "$TMP/bad2.por"
 if grep -q "undefined name" "$TMP/err"; then pass=$((pass+1)); else
   echo "FAIL undef-name: wrong diagnostic"; fail=$((fail+1)); fi
 
+# --- GC stress: collect on every allocation (root tracking) -------------
+cat > "$TMP/gcstress.por" <<'EOF'
+use Collections.
+type Box { n as Int, label as Text }
+function add_up(xs as List[Int]) as Int
+  let total be 0.
+  for x in xs do
+    set total to total + x.
+  end
+  return total.
+end
+let xs as List[Int] be [1, 2, 3, 4].
+let m as Map[Text, Int] be { "a": 1, "b": 2 }.
+let b be Box { n: 7, label: "seven" }.
+let msgs be [].
+let i be 0.
+while i < 50 do
+  Collections.push(msgs, "item " + to_text(i)).
+  set i to i + 1.
+end
+attempt
+  let z be 10 / 0.
+rescue e as Error
+  print(e.message).
+end
+print(add_up(xs)).
+print(len(msgs) + len(m) + b.n).
+print(b.label + " " + to_text(msgs[49])).
+EOF
+expected=$($POR run "$TMP/gcstress.por" 2>&1)
+actual=$(POR_GC_STRESS=1 $POR run "$TMP/gcstress.por" 2>&1)
+if [ "$expected" = "$actual" ] && printf '%s' "$actual" | grep -q "division by zero"; then
+  pass=$((pass+1))
+else
+  echo "FAIL gc-stress: mismatch or wrong output"
+  echo "expected: $expected"
+  echo "actual:   $actual"
+  fail=$((fail+1))
+fi
+
+# --- cyclic value printing (Phase 3: was a SIGSEGV) ---------------------
+cat > "$TMP/cycle.por" <<'EOF'
+use Collections.
+let l be [].
+Collections.push(l, l).
+print("built").
+print(l).
+EOF
+if $POR run "$TMP/cycle.por" > "$TMP/cyc.out" 2>&1 \
+   && grep -q "^built$" "$TMP/cyc.out" \
+   && grep -q "\.\.\." "$TMP/cyc.out"; then
+  pass=$((pass+1))
+else
+  echo "FAIL cycle-print: expected bounded output, got:"; cat "$TMP/cyc.out"
+  fail=$((fail+1))
+fi
+
 # --- .pbc build / verify / run / dis ------------------------------------
 cat > "$TMP/prog.por" <<'EOF'
 function square(n as Int) as Int

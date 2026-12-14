@@ -105,6 +105,32 @@ a half-package behind.
 * **Deflated ZIP not supported (v1)**: rejected rather than parsed —
   a smaller parser surface, at the cost of compatibility.
 
+## Phase 3 security review (2026-12-14, PR #12)
+
+Re-review of every untrusted-input boundary, after the runtime audit:
+
+| boundary | controls | fuzzed? |
+|---|---|---|
+| source text (lexer/parser/sema) | size capped by callers; nesting/limits per spec §9; error recovery bounded (≤10 errors) | **yes** (`lexer`, `parser`, `sema` targets) |
+| `.pbc` bytecode | magic/version/length/CRC gates → structural + jump + stack-dataflow verifier; capture-count and init-upvalue rules added; frame stack bounded at `VM_STACK_MAX` | **yes** (`pbc` target, CRC rewritten per mutation so mutations reach the verifier) |
+| JSON / manifest | depth/size limits in `json.c`; schema validation in `manifest_parse` | **yes** (`json`, `manifest`) |
+| zip archives | central-directory parsing bounds; per-entry CRC; `zip_path_safe` rejects traversal/absolute/`..` names; no symlink creation; deflated entries rejected (smaller parser surface) | **partially** — read-only parsing + `zip_path_safe` fuzzed; **`zip_extract`-to-disk deliberately not fuzzed** (a traversal bug would damage the host *during* the run); covered by package-test negative batteries instead — explicitly incomplete |
+| filesystem ops | normalized paths, package-root escape check for quoted imports (compile.c F-9), least-privilege temp usage | no (not fuzzed) |
+| memory | exact GC accounting; bounded frames; bounded map probes; bounded fuzz inputs (8 KiB) + per-input 2 s alarm | enforced by harnesses |
+
+**Residual risks (honest):**
+* `zip_extract` end-to-end is not under fuzz (above) — mitigation is
+  the read-only parse fuzzing + package-test extraction batteries.
+* The VM executes verified-but-semantically-untrusted bytecode: verification
+  bounds memory/stack/jumps but cannot prove program intent — `por run`
+  is **not a security sandbox** (also stated in `package-manager.md` and
+  `STATUS.md`).
+* Fuzzing is smoke/differential grade (thousands of iterations per run,
+  committed seeds); it is **not** coverage-guided proof and no coverage
+  numbers are claimed.
+* Registry trust and publish-authentication risks are unchanged from the
+  sections above.
+
 ## Reporting
 
 Please open a GitHub issue with the label `security` (or a private

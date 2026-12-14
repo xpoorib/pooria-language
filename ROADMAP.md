@@ -9,8 +9,10 @@ demonstrated**; tooling not shipped is listed as planned, not present.
 ### Stage 1 — C implementation (current: DONE)
 The language, compiler and VM exist, written in C11:
 front end → IR → bytecode → verifier → `.pbc` → VM, plus standard library,
-CLI and REPL. `make test` runs 226 language unit checks, 149 package unit
-checks, 36 integration tests and 69 package-manager E2E tests.
+CLI and REPL. `make test` runs 453 language unit checks, 149 package unit
+checks, 41 integration tests, 69 package-manager E2E tests, 10 examples
+tests and a 7-target fuzz smoke (see `docs/STATUS.md` for the current
+authoritative numbers).
 `make bench` runs the reproducible micro-benchmark harness
 (`bench/README.md`) — the measurement base for any future performance work.
 This is the bootstrap seed: everything later stages need is expressible
@@ -59,7 +61,7 @@ compiler builds the POORIA compiler, which then rebuilds itself.)
 | `por fmt` (formatter) | planned — needs a concrete syntax-fidelity story |
 | `por test` (test runner) | planned — golden tests exist; runner is next |
 | package manager | ✅ shipped — `por init/install/remove/update/list/search/info/verify/publish/validate`, `pooria.lock`, SHA-256 integrity, offline cache, configurable/local registry (docs/package-manager.md) |
-| cross-platform CI | ✅ shipped — Ubuntu (incl. ASan/UBSan) and Windows (MSYS2 UCRT64) jobs both build and pass all four suites on every push/PR |
+| cross-platform CI | ✅ shipped — Ubuntu (gcc + Clang, incl. ASan/UBSan), Windows (MSYS2 UCRT64), macOS, libFuzzer smoke and VS Code jobs on every push/PR (macOS claims valid only while its job is green) |
 | debugger | planned — needs DWARF-like line tables in `.pbc` (line tables already exist) |
 | language server | partial — the VS Code extension ships its own tested TS LSP server; a standalone `por lsp` binary (reusing the C compiler) is planned |
 | VS Code extension | ✅ shipped — grammar, diagnostics (via `por check`), completion, hover, definition/references, snippets; 89 tests in CI (debugger integration pending) |

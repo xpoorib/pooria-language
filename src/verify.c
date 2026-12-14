@@ -171,6 +171,13 @@ static int verify_proto(Ver *v, int pidx) {
         uint16_t pidx2 = get_u16(p + 1);
         if (pidx2 >= im->n_protos) { verr(v, pr, pos, "closure proto out of range"); goto fail; }
         int nc = p[3];
+        if (nc != im->protos[pidx2].n_upvals) {
+          verr(v, pr, pos,
+               "closure provides %d captures but proto '%s' expects %d",
+               nc, im->protos[pidx2].name ? im->protos[pidx2].name : "?",
+               im->protos[pidx2].n_upvals);
+          goto fail;
+        }
         for (int k = 0; k < nc; k++) {
           uint8_t src = p[4 + k * 3];
           uint16_t idx = get_u16(p + 5 + k * 3);
@@ -399,6 +406,11 @@ int image_verify(const Image *im, char **err) {
     if (!m->name) { *err = por_strdup("module without a name"); return -1; }
     if (m->init_proto < 0 || m->init_proto >= im->n_protos) {
       *err = por_strdup("module init prototype out of range");
+      return -1;
+    }
+    if (im->protos[m->init_proto].n_upvals != 0) {
+      /* run_init always creates the init closure with zero cells */
+      *err = por_strdup("module init prototype captures upvalues");
       return -1;
     }
     if (m->n_globals < 0 || POR_N_PRELUDE_MAX + m->n_globals > 65535) {

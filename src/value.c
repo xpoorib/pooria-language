@@ -3,10 +3,14 @@
 /* ---- object allocation ------------------------------------------------ */
 
 Obj *gc_alloc(VM *vm, size_t size, ObjKind kind) {
-  if (vm->bytes_alloc + size > vm->next_gc) gc_collect(vm);
+  /* POR_GC_STRESS=1 collects before every allocation: a root-tracking
+   * regression turns into an immediate use-after-free (ASan-visible) */
+  if (vm->bytes_alloc + size > vm->next_gc || vm->gc_stress)
+    gc_collect(vm);
   Obj *o = por_calloc(1, size);
   o->kind = (uint8_t)kind;
   o->marked = 0;
+  o->size = size;
   o->next = vm->objects;
   vm->objects = o;
   vm->bytes_alloc += size;
@@ -26,6 +30,10 @@ Str *str_new(VM *vm, const char *bytes, int len) {
 }
 
 Str *str_concat(VM *vm, Str *a, Str *b) {
+  if ((int64_t)a->len + (int64_t)b->len > 2147483647) {
+    vm_raise_msg(vm, "fault", "text too large to concatenate");
+    return NULL;
+  }
   int n = a->len + b->len;
   Str *s = (Str *)gc_alloc(vm, sizeof(Str) + (size_t)n + 1, OBJ_STR);
   s->len = n;
@@ -123,30 +131,48 @@ uint32_t value_hash(Value k, int *ok) {
 
 static int key_eq(Value a, Value b) { return value_eq(a, b); }
 
+static void map_grow(Map *m) {
+  /* grow: rehash everything (no tombstones survive) */
+  int oldcap = m->cap;
+  Value *ok_ = m->keys, *ov = m->vals;
+  uint8_t *os = m->state;
+  m->cap *= 2;
+  m->keys = por_calloc((size_t)m->cap, sizeof(Value));
+  m->vals = por_calloc((size_t)m->cap, sizeof(Value));
+  m->state = por_calloc((size_t)m->cap, 1);
+  m->len = 0;
+  for (int i = 0; i < oldcap; i++)
+    if (os[i] == 1) {
+      /* re-insert directly (the fresh table has no tombstones) */
+      int ok = 0;
+      uint32_t mask = (uint32_t)m->cap - 1;
+      uint32_t t = value_hash(ok_[i], &ok) & mask;
+      while (m->state[t] != 0) t = (t + 1) & mask;
+      m->state[t] = 1;
+      m->keys[t] = ok_[i];
+      m->vals[t] = ov[i];
+      m->len++;
+    }
+  free(ok_); free(ov); free(os);
+}
+
 void map_set(VM *vm, Map *m, Value k, Value v) {
   int ok = 0;
   uint32_t h = value_hash(k, &ok);
   if (!ok) { vm_raise_msg(vm, "fault", "this value cannot be a map key"); return; }
   if ((m->len + 1) * 4 >= m->cap * 3) {
-    /* grow: rehash everything (no tombstones survive) */
-    int oldcap = m->cap;
-    Value *ok_ = m->keys, *ov = m->vals;
-    uint8_t *os = m->state;
-    m->cap *= 2;
-    m->keys = por_calloc((size_t)m->cap, sizeof(Value));
-    m->vals = por_calloc((size_t)m->cap, sizeof(Value));
-    m->state = por_calloc((size_t)m->cap, 1);
-    m->len = 0;
-    for (int i = 0; i < oldcap; i++)
-      if (os[i] == 1) map_set(vm, m, ok_[i], ov[i]);
-    free(ok_); free(ov); free(os);
-    if (vm->has_error) return;
+    map_grow(m);
     h = value_hash(k, &ok);
   }
   uint32_t mask = (uint32_t)m->cap - 1;
   uint32_t i = h & mask;
   int first_tomb = -1;
-  while (m->state[i] != 0) {
+  int slot = -1;
+  /* Probe bounded by the table size: a table with no empty slot (live +
+   * tombstones fill it) must terminate and reuse a tombstone, otherwise
+   * insert-after-delete-all would spin forever. */
+  for (uint32_t probes = 0; probes < (uint32_t)m->cap; probes++) {
+    if (m->state[i] == 0) { slot = first_tomb >= 0 ? first_tomb : (int)i; break; }
     if (m->state[i] == 1 && key_eq(m->keys[i], k)) {
       m->vals[i] = v;
       return;
@@ -154,7 +180,14 @@ void map_set(VM *vm, Map *m, Value k, Value v) {
     if (m->state[i] == 2 && first_tomb < 0) first_tomb = (int)i;
     i = (i + 1) & mask;
   }
-  int slot = first_tomb >= 0 ? first_tomb : (int)i;
+  if (slot < 0) slot = first_tomb;      /* full table: reuse a tombstone */
+  if (slot < 0) {                        /* unreachable: growth keeps len < cap */
+    map_grow(m);
+    h = value_hash(k, &ok);
+    i = h & mask;
+    while (m->state[i] != 0) i = (i + 1) & mask;
+    slot = (int)i;
+  }
   if (m->state[slot] != 1) m->len++;
   m->state[slot] = 1;
   m->keys[slot] = k;
@@ -167,7 +200,9 @@ int map_get(Map *m, Value k, Value *out) {
   if (!ok) return 0;
   uint32_t mask = (uint32_t)m->cap - 1;
   uint32_t i = h & mask;
-  while (m->state[i] != 0) {
+  /* bounded probe: a tombstone-only table must not spin forever */
+  for (uint32_t probes = 0; probes < (uint32_t)m->cap; probes++) {
+    if (m->state[i] == 0) return 0;
     if (m->state[i] == 1 && key_eq(m->keys[i], k)) {
       *out = m->vals[i];
       return 1;
@@ -183,7 +218,9 @@ int map_delete(Map *m, Value k) {
   if (!ok) return 0;
   uint32_t mask = (uint32_t)m->cap - 1;
   uint32_t i = h & mask;
-  while (m->state[i] != 0) {
+  /* bounded probe: a tombstone-only table must not spin forever */
+  for (uint32_t probes = 0; probes < (uint32_t)m->cap; probes++) {
+    if (m->state[i] == 0) return 0;
     if (m->state[i] == 1 && key_eq(m->keys[i], k)) {
       m->state[i] = 2;
       m->len--;
@@ -279,7 +316,11 @@ static void fmt_num(double d, Buf *b) {
   }
 }
 
-void value_to_text(VM *vm, Value v, Buf *b) {
+/* Depth-limited so cyclic or pathologically nested values print a
+ * bounded representation instead of recursing forever (a list that
+ * contains itself used to crash the runtime with a stack overflow). */
+#define VTT_MAX_DEPTH 64
+static void value_to_text_d(VM *vm, Value v, Buf *b, int depth) {
   switch (v.tag) {
     case VAL_NIL: buf_puts(b, "nil"); break;
     case VAL_BOOL: buf_puts(b, v.b ? "true" : "false"); break;
@@ -292,16 +333,18 @@ void value_to_text(VM *vm, Value v, Buf *b) {
           break;
         case OBJ_LIST: {
           List *l = (List *)v.o;
+          if (depth >= VTT_MAX_DEPTH) { buf_puts(b, "[...]"); break; }
           buf_putc(b, '[');
           for (int i = 0; i < l->len; i++) {
             if (i) buf_puts(b, ", ");
-            value_to_text(vm, l->items[i], b);
+            value_to_text_d(vm, l->items[i], b, depth + 1);
           }
           buf_putc(b, ']');
           break;
         }
         case OBJ_MAP: {
           Map *m = (Map *)v.o;
+          if (depth >= VTT_MAX_DEPTH) { buf_puts(b, "{...}"); break; }
           buf_putc(b, '{');
           int first = 1;
           for (int i = 0; i < m->cap; i++) {
@@ -311,11 +354,11 @@ void value_to_text(VM *vm, Value v, Buf *b) {
             Value k = m->keys[i];
             if (k.tag == VAL_OBJ && k.o->kind == OBJ_STR) {
               buf_putc(b, '"');
-              value_to_text(vm, k, b);
+              value_to_text_d(vm, k, b, depth + 1);
               buf_putc(b, '"');
-            } else value_to_text(vm, k, b);
+            } else value_to_text_d(vm, k, b, depth + 1);
             buf_puts(b, ": ");
-            value_to_text(vm, m->vals[i], b);
+            value_to_text_d(vm, m->vals[i], b, depth + 1);
           }
           buf_putc(b, '}');
           break;
@@ -323,13 +366,18 @@ void value_to_text(VM *vm, Value v, Buf *b) {
         case OBJ_REC: {
           Rec *r = (Rec *)v.o;
           RecordDef *def = &vm->im->records[r->rec_idx];
+          if (depth >= VTT_MAX_DEPTH) {
+            buf_puts(b, def->name);
+            buf_puts(b, " { ... }");
+            break;
+          }
           buf_puts(b, def->name);
           buf_puts(b, " { ");
           for (int i = 0; i < def->nfields; i++) {
             if (i) buf_puts(b, ", ");
             buf_puts(b, def->field_names[i]);
             buf_puts(b, ": ");
-            value_to_text(vm, r->fields[i], b);
+            value_to_text_d(vm, r->fields[i], b, depth + 1);
           }
           buf_puts(b, " }");
           break;
@@ -340,16 +388,24 @@ void value_to_text(VM *vm, Value v, Buf *b) {
           break;
         }
         case OBJ_NATIVE: buf_printf(b, "<native %s>", ((Native *)v.o)->name); break;
-        case OBJ_CELL: value_to_text(vm, ((Cell *)v.o)->v, b); break;
+        case OBJ_CELL:
+          if (depth >= VTT_MAX_DEPTH) buf_puts(b, "...");
+          else value_to_text_d(vm, ((Cell *)v.o)->v, b, depth + 1);
+          break;
         case OBJ_MODULE: buf_printf(b, "<module %s>", ((ModuleObj *)v.o)->name->bytes); break;
         case OBJ_ERROR: {
           ErrObj *e = (ErrObj *)v.o;
+          if (depth >= VTT_MAX_DEPTH) { buf_puts(b, "Error: ..."); break; }
           buf_puts(b, "Error: ");
-          value_to_text(vm, e->message, b);
+          value_to_text_d(vm, e->message, b, depth + 1);
           break;
         }
         case OBJ_ITER: buf_puts(b, "<iterator>"); break;
       }
       break;
   }
+}
+
+void value_to_text(VM *vm, Value v, Buf *b) {
+  value_to_text_d(vm, v, b, 0);
 }
