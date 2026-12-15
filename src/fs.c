@@ -368,6 +368,7 @@ char *fs_normalize(const char *path) {
 #ifdef _WIN32
   for (size_t i = 0; i < len; i++)
     work[i] = (path[i] == '\\') ? '/' : path[i];
+  work[len] = 0; /* por_alloc is malloc: the loop copied no NUL */
 #else
   memcpy(work, path, len + 1);
 #endif
