@@ -262,6 +262,38 @@ static Type *resolve_type(Sema *s, Type *t) {
 
 /* ================= captures ============================================ */
 
+/* Map keys must be hashable at runtime (value_hash accepts only
+ * Text, Int, Bool and Nil); reject anything else statically. */
+static int type_hashable(Type *t) {
+  if (!t) return 1;
+  switch (t->kind) {
+    case TY_TEXT: case TY_INT: case TY_BOOL: case TY_NIL:
+    case TY_ANY: case TY_POISON:
+      return 1;
+    default: return 0;
+  }
+}
+
+static void check_map_keys(Sema *s, Type *t, Node *where) {
+  if (!t) return;
+  if (t->kind == TY_MAP) {
+    if (t->arg0 && !type_hashable(t->arg0)) {
+      char *k = type_to_string(A(s), t->arg0);
+      serr(s, where, "map keys must be Text, Int, Bool or Nil; got %s", k);
+    }
+    check_map_keys(s, t->arg0, where);
+    check_map_keys(s, t->arg1, where);
+  } else if (t->kind == TY_LIST) {
+    check_map_keys(s, t->arg0, where);
+  }
+}
+
+static Type *resolve_type_at(Sema *s, Type *t, Node *where) {
+  Type *r = resolve_type(s, t);
+  check_map_keys(s, r, where);
+  return r;
+}
+
 static FuncInfo *finfo(Sema *s, int depth) { return s->fstack[depth]->fi; }
 
 /* Make `b` reachable from function `depth`'s closure; returns the upvalue
@@ -355,6 +387,62 @@ static int always_returns(Node *n) {
   }
 }
 
+/* List-literal adaptation (spec 5.3): a list literal in a List[T]-typed
+ * position is typed List[T]; its elements widen where allowed (Int into
+ * Num) and nested literals adapt recursively. Returns 1 on success. */
+static int adapt_list_lit(Sema *s, Node *expr, Type *want) {
+  if (!expr || expr->kind != N_LISTLIT || !want || want->kind != TY_LIST ||
+      !want->arg0)
+    return 0;
+  Type *we = want->arg0;
+  for (int i = 0; i < expr->n_items; i++) {
+    Type *et = expr->items[i]->type; /* set when the literal was typed */
+    if (!et || et->kind == TY_POISON) continue;
+    if (type_assignable(we, et)) {
+      if (we->kind == TY_NUM && et->kind == TY_INT)
+        expr->items[i] = widen_num(s, expr->items[i], et, we);
+      continue;
+    }
+    if (adapt_list_lit(s, expr->items[i], we)) continue;
+    return 0;
+  }
+  expr->type = want;
+  return 1;
+}
+
+/* Map-literal adaptation (spec 5.3): keys must match exactly (they are
+ * hashed, so no widening); values widen where allowed (Int into Num).
+ * An empty literal adapts to any annotated Map type. */
+static int adapt_lit(Sema *s, Node *expr, Type *want);
+
+static int adapt_map_lit(Sema *s, Node *expr, Type *want) {
+  if (!expr || expr->kind != N_MAPLIT || !want || want->kind != TY_MAP ||
+      !want->arg0 || !want->arg1)
+    return 0;
+  Type *wk = want->arg0, *wv = want->arg1;
+  for (int i = 0; i < expr->n_items; i++) {
+    Type *kt = expr->items[i]->type;
+    Type *vt = expr->items2[i]->type;
+    if (kt && kt->kind != TY_POISON && wk->kind != TY_ANY && !type_eq(kt, wk))
+      return 0; /* keys never widen */
+    if (vt && vt->kind != TY_POISON) {
+      if (type_assignable(wv, vt)) {
+        if (wv->kind == TY_NUM && vt->kind == TY_INT)
+          expr->items2[i] = widen_num(s, expr->items2[i], vt, wv);
+      } else if (!adapt_lit(s, expr->items2[i], wv)) {
+        return 0;
+      }
+    }
+  }
+  expr->type = want;
+  return 1;
+}
+
+/* Literal adaptation entry point for any annotated position. */
+static int adapt_lit(Sema *s, Node *expr, Type *want) {
+  return adapt_list_lit(s, expr, want) || adapt_map_lit(s, expr, want);
+}
+
 static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
   if (call->n_items != sig->nparams) {
     serr(s, call, "function '%s' expects %d argument%s but got %d",
@@ -362,16 +450,58 @@ static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
          sig->nparams == 1 ? "" : "s", call->n_items);
     return 0;
   }
+  int n = call->n_items;
+  Type *at[n ? n : 1];
+  for (int i = 0; i < n; i++) at[i] = sema_expr(s, call->items[i]);
+  const char *nm = sig->name ? sig->name : "function";
+  /* Element-writing stdlib functions (spec 12.3): the value argument is
+   * checked against the caller's list element type. Without generics
+   * this is the only place where arg0's element type and the value's
+   * type are visible together. */
+  int elem_at = -1;
+  if (sig->name && (strcmp(sig->name, "push") == 0 ||
+                    strcmp(sig->name, "list_push") == 0))
+    elem_at = 1;
+  else if (sig->name && (strcmp(sig->name, "insert") == 0 ||
+                         strcmp(sig->name, "list_insert") == 0))
+    elem_at = 2;
+  Type *elem = NULL;
+  if (at[0] && at[0]->kind == TY_LIST && at[0]->arg0 &&
+      at[0]->arg0->kind != TY_ANY && at[0]->arg0->kind != TY_POISON)
+    elem = at[0]->arg0;
   int ok = 1;
-  for (int i = 0; i < call->n_items; i++) {
-    Type *at = sema_expr(s, call->items[i]);
-    call->items[i] = widen_num(s, call->items[i], at, sig->ptypes[i]);
-    if (!type_compatible(sig->ptypes[i], at)) {
-      char *want = type_to_string(A(s), sig->ptypes[i]);
-      char *got = type_to_string(A(s), at);
-      serr(s, call->items[i], "argument %d of '%s': expected %s, got %s",
-           i + 1, sig->name ? sig->name : "function", want, got);
-      ok = 0;
+  for (int i = 0; i < n; i++) {
+    Type *want = sig->ptypes[i];
+    /* An untyped parameter (List[Any] / Map[Any, Any]) accepts any list
+     * or map: an untyped view of the caller's collection (5.3). */
+    int view = at[i] && want &&
+               ((want->kind == TY_LIST && want->arg0 &&
+                 want->arg0->kind == TY_ANY && at[i]->kind == TY_LIST) ||
+                (want->kind == TY_MAP && want->arg0 && want->arg1 &&
+                 want->arg0->kind == TY_ANY && want->arg1->kind == TY_ANY &&
+                 at[i]->kind == TY_MAP));
+    if (i == elem_at && elem) {
+      if (!adapt_lit(s, call->items[i], elem) &&
+          !type_assignable(elem, at[i])) {
+        char *want_s = type_to_string(A(s), elem);
+        char *got_s = type_to_string(A(s), at[i]);
+        serr(s, call->items[i], "element of '%s': expected %s, got %s",
+             nm, want_s, got_s);
+        ok = 0;
+      } else {
+        call->items[i] = widen_num(s, call->items[i], at[i], elem);
+      }
+    } else if (view) {
+      /* keep the caller's list/map type unchanged */
+    } else if (!adapt_lit(s, call->items[i], want)) {
+      call->items[i] = widen_num(s, call->items[i], at[i], want);
+      if (!type_assignable(want, at[i])) {
+        char *want_s = type_to_string(A(s), want);
+        char *got_s = type_to_string(A(s), at[i]);
+        serr(s, call->items[i], "argument %d of '%s': expected %s, got %s",
+             i + 1, nm, want_s, got_s);
+        ok = 0;
+      }
     }
   }
   return ok;
@@ -633,6 +763,11 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
         if (k->kind != TY_POISON) kt = lit_join(a, kt, k);
         if (v->kind != TY_POISON) vt = lit_join(a, vt, v);
       }
+      if (kt && !type_hashable(kt)) {
+        char *ks = type_to_string(a, kt);
+        serr(s, e, "map keys must be Text, Int, Bool or Nil; got %s", ks);
+        kt = type_any(a);
+      }
       t = type_map(a, kt ? kt : type_any(a), vt ? vt : type_any(a));
       break;
     }
@@ -665,15 +800,17 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
           e->ord[i] = j;
         }
         Type *ft = sema_expr(s, e->items[i]);
-        if (j >= 0 && rec->field_types) {
+        if (j >= 0 && rec->field_types &&
+            !adapt_lit(s, e->items[i], rec->field_types[j])) {
           e->items[i] = widen_num(s, e->items[i], ft, rec->field_types[j]);
           ft = e->items[i]->type ? e->items[i]->type : ft;
-        }
-        if (j >= 0 && rec->field_types && !type_compatible(rec->field_types[j], ft)) {
-          char *want = type_to_string(a, rec->field_types[j]);
-          char *got = type_to_string(a, ft);
-          serr(s, e->items[i], "field '%s': expected %s, got %s", e->names[i], want, got);
-          ok = 0;
+          if (!type_assignable(rec->field_types[j], ft)) {
+            char *want = type_to_string(a, rec->field_types[j]);
+            char *got = type_to_string(a, ft);
+            serr(s, e->items[i], "field '%s': expected %s, got %s",
+                 e->names[i], want, got);
+            ok = 0;
+          }
         }
       }
       for (int k = 0; k < rec->nfields; k++)
@@ -710,10 +847,10 @@ static void resolve_function_signature(Sema *s, Node *n) {
   fi->arity = n->n_items;
   Type **ptypes = arena_alloc(a, sizeof(Type *) * (size_t)(n->n_items ? n->n_items : 1));
   for (int i = 0; i < n->n_items; i++) {
-    ptypes[i] = resolve_type(s, n->items[i]->type);
+    ptypes[i] = resolve_type_at(s, n->items[i]->type, n);
     n->items[i]->type = ptypes[i];
   }
-  Type *ret = n->ret ? resolve_type(s, n->ret) : type_void(a);
+  Type *ret = n->ret ? resolve_type_at(s, n->ret, n) : type_void(a);
   n->ret = ret;
   fi->param_captured = arena_alloc(a, (size_t)(n->n_items ? n->n_items : 1));
 
@@ -825,21 +962,22 @@ static Node *widen_num(Sema *s, Node *e, Type *got, Type *want) {
   return e;
 }
 
-static void check_assign_type(Sema *s, Node *where, Type *want, Type *got) {
-  if (!type_compatible(want, got)) {
-    char *w = type_to_string(A(s), want);
-    char *g = type_to_string(A(s), got);
-    serr(s, where, "cannot assign %s to %s", g, w);
-  }
+static void check_assign_type(Sema *s, Node *where, Type *want, Type *got,
+                              Node *expr) {
+  if (adapt_lit(s, expr, want)) return; /* literal adapts (5.3) */
+  if (type_assignable(want, got)) return;
+  char *w = type_to_string(A(s), want);
+  char *g = type_to_string(A(s), got);
+  serr(s, where, "cannot assign %s to %s", g, w);
 }
 
 static void sema_decl(Sema *s, Node *n) { /* N_LET / N_FIX */
   Arena *a = A(s);
-  Type *ann = n->type ? resolve_type(s, n->type) : NULL;
+  Type *ann = n->type ? resolve_type_at(s, n->type, n) : NULL;
   n->type = ann;
   Type *it = sema_expr(s, n->a);
   if (ann) {
-    check_assign_type(s, n, ann, it);
+    check_assign_type(s, n, ann, it, n->a);
     n->a = widen_num(s, n->a, it, ann);
     if (ann->kind == TY_NIL) serr(s, n, "invalid type annotation");
   } else {
@@ -895,7 +1033,7 @@ static void sema_set(Sema *s, Node *n) {
       if (b->is_fix) { serr(s, lv, "'%s' is declared with 'fix' and cannot be changed", lv->name); return; }
       sema_expr(s, lv);
       if (b->ty) {
-        check_assign_type(s, n, b->ty, vt);
+        check_assign_type(s, n, b->ty, vt, n->b);
         n->b = widen_num(s, n->b, vt, b->ty);
       }
       return;
@@ -908,14 +1046,14 @@ static void sema_set(Sema *s, Node *n) {
       if (ot->kind == TY_LIST) {
         if (it->kind != TY_INT) serr(s, lv->b, "list index must be Int");
         if (ot->arg0) {
-          check_assign_type(s, n, ot->arg0, vt);
+          check_assign_type(s, n, ot->arg0, vt, n->b);
           n->b = widen_num(s, n->b, vt, ot->arg0);
         }
         return;
       }
       if (ot->kind == TY_MAP) {
         if (ot->arg1) {
-          check_assign_type(s, n, ot->arg1, vt);
+          check_assign_type(s, n, ot->arg1, vt, n->b);
           n->b = widen_num(s, n->b, vt, ot->arg1);
         }
         return;
@@ -931,7 +1069,7 @@ static void sema_set(Sema *s, Node *n) {
         for (int i = 0; i < rec->nfields; i++)
           if (strcmp(rec->field_names[i], lv->name) == 0) {
             if (rec->field_types) {
-              check_assign_type(s, n, rec->field_types[i], vt);
+              check_assign_type(s, n, rec->field_types[i], vt, n->b);
               n->b = widen_num(s, n->b, vt, rec->field_types[i]);
             }
             return;
@@ -1043,7 +1181,7 @@ static void sema_stmt(Sema *s, Node *n) {
         if (fc->ret->kind == TY_VOID)
           serr(s, n, "cannot return a value from a Void function");
         else {
-          check_assign_type(s, n, fc->ret, t);
+          check_assign_type(s, n, fc->ret, t, n->a);
           n->a = widen_num(s, n->a, t, fc->ret);
         }
       } else {
@@ -1065,7 +1203,7 @@ static void sema_stmt(Sema *s, Node *n) {
       push_scope(s, 0);
       if (n->name) {
         if (n->type) {
-          Type *rt = resolve_type(s, n->type);
+          Type *rt = resolve_type_at(s, n->type, n);
           if (rt->kind != TY_ERROR && rt->kind != TY_ANY)
             serr(s, n, "rescue binding must be 'Error' (runtime errors are Error values)");
         }
@@ -1143,7 +1281,7 @@ static void sema_stmt(Sema *s, Node *n) {
       b->slot = -1;
       /* resolve field types now that the name is registered */
       for (int i = 0; i < n->n_items; i++) {
-        Type *ft = resolve_type(s, n->items[i]->type);
+        Type *ft = resolve_type_at(s, n->items[i]->type, n);
         n->items[i]->type = ft;
         rec->field_types[i] = ft;
       }
@@ -1155,11 +1293,11 @@ static void sema_stmt(Sema *s, Node *n) {
       n->fi = fi;
       Type **ptypes = arena_alloc(a, sizeof(Type *) * (size_t)(n->n_items ? n->n_items : 1));
       for (int i = 0; i < n->n_items; i++) {
-        ptypes[i] = resolve_type(s, n->items[i]->type);
+        ptypes[i] = resolve_type_at(s, n->items[i]->type, n);
         n->items[i]->type = ptypes[i];
         n->items[i]->slot = i;
       }
-      Type *ret = n->ret ? resolve_type(s, n->ret) : type_void(a);
+      Type *ret = n->ret ? resolve_type_at(s, n->ret, n) : type_void(a);
       n->ret = ret;
       fi->nparams = fi->arity = n->n_items;
       FuncSig *sig = arena_alloc(a, sizeof(FuncSig));
