@@ -897,6 +897,16 @@ static Value n_expect_list(VM *vm, Value *args, int argc) {
   return val_nil();
 }
 
+static Value n_expect_func(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag == VAL_OBJ &&
+      (args[0].o->kind == OBJ_CLOSURE || args[0].o->kind == OBJ_NATIVE))
+    return args[0];
+  vm_raise_msg(vm, "fault", "expected Func, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
 static Value n_expect_map(VM *vm, Value *args, int argc) {
   (void)argc;
   if (arg_is(args, argc, 0, OBJ_MAP)) return args[0];
@@ -1568,7 +1578,7 @@ static const NativeEntry TABLE[] = {
   /* conversion (spec 12.7) */
   {"expect_int", n_expect_int, 1}, {"expect_num", n_expect_num, 1},
   {"expect_text", n_expect_text, 1}, {"expect_bool", n_expect_bool, 1},
-  {"expect_list", n_expect_list, 1}, {"expect_map", n_expect_map, 1},
+  {"expect_list", n_expect_list, 1}, {"expect_map", n_expect_map, 1}, {"expect_func", n_expect_func, 1},
   /* json (spec 12.8) */
   {"json_parse", n_json_parse, 1}, {"json_stringify", n_json_stringify, 1},
   {"json_stringify_pretty", n_json_stringify_pretty, 1},

@@ -840,5 +840,61 @@ print(to_text(Files.cwd() != "")).
 EOF
 check "files-expansion" 0 "$(printf 'a/b\nx/y/w\n.\n3\ntrue\nabc\nfalse\nfalse\n7\nnope\ntrue')" $POR run "$TMP/filesx.por"
 
+# --- framework readiness PoC: live server (config/router/middleware/JSON)
+if command -v curl >/dev/null 2>&1; then
+  POR_APP_PORT=0 POR_APP_MAX=7 $POR run examples/framework-readiness/app.por \
+    > "$TMP/poc.log" 2>&1 &
+  POC_PID=$!
+  poc_port=""
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 \
+           21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do
+    poc_port=$(sed -n 's/^LISTEN //p' "$TMP/poc.log" 2>/dev/null | tr -d '\r')
+    [ -n "$poc_port" ] && break
+    sleep 0.1
+  done
+  if [ -n "$poc_port" ]; then
+    check "poc-health" 0 '{"items":2,"service":"pooria-demo","ok":true}' \
+      curl -s "http://127.0.0.1:$poc_port/health"
+    check "poc-items" 0 '[{"id":1,"name":"alpha"},{"id":2,"name":"beta"}]' \
+      curl -s "http://127.0.0.1:$poc_port/items"
+    check "poc-item-404" 0 '{"error":"no item"}' \
+      curl -s "http://127.0.0.1:$poc_port/items/99"
+    check "poc-create" 0 '{"id":3,"name":"gamma"}' \
+      curl -s -X POST -d '{"name":"gamma"}' "http://127.0.0.1:$poc_port/items"
+    check "poc-405" 0 '{"error":"method not allowed"}' \
+      curl -s -X PUT -d '{}' "http://127.0.0.1:$poc_port/health"
+    check "poc-404" 0 '{"error":"not found"}' \
+      curl -s "http://127.0.0.1:$poc_port/nope"
+    check "poc-middleware-header" 0 "x-powered-by: POORIA" \
+      sh -c "curl -s -D - -o /dev/null 'http://127.0.0.1:$poc_port/health' | tr -d '\\r' | grep -i x-powered-by"
+  else
+    echo "FAIL poc-server: never printed LISTEN"; fail=$((fail+1))
+  fi
+  wait "$POC_PID"
+  if [ "$?" -ne 0 ]; then
+    echo "FAIL poc-server-exit: server rc != 0"; fail=$((fail+1))
+  fi
+  check "poc-served" 0 "served 7" grep "served 7" "$TMP/poc.log"
+else
+  echo "SKIP poc-server: curl not available"
+fi
+
+# config precedence: file overlay, environment wins
+mkdir -p "$TMP/poccfg"
+cp examples/framework-readiness/config.por "$TMP/poccfg/config.por"
+printf 'host=0.0.0.0\nport=9999\nmax_requests=5\n' > "$TMP/poccfg/app.cfg"
+cat > "$TMP/poccfg/cfgtest.por" <<'EOF'
+use "config".
+let c as Config be config.load().
+print(c.host).
+print(to_text(c.port)).
+print(to_text(c.max_requests)).
+EOF
+POR_APP_CONFIG="$TMP/poccfg/app.cfg"
+POR_APP_PORT=7777
+export POR_APP_CONFIG POR_APP_PORT
+check "poc-config" 0 "$(printf '0.0.0.0\n7777\n5')" $POR run "$TMP/poccfg/cfgtest.por"
+unset POR_APP_CONFIG POR_APP_PORT
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

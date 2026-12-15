@@ -38,6 +38,16 @@ else
   bad "fizzbuzz output missing FizzBuzz line"
 fi
 
+# framework readiness PoC: every file must type-check (the live server
+# behaviour is covered by the poc-* cases in integration.sh)
+for f in examples/framework-readiness/*.por; do
+  if "$POR" check "$f" >"$TMP/out" 2>"$TMP/err"; then
+    ok
+  else
+    bad "check $f: $(head -2 "$TMP/err" | tr '\n' ' ')"
+  fi
+done
+
 # README's opening ```pooria block must compile (it is the first code
 # a reader sees)
 awk '/^```pooria/{f=1;next} /^```/{if(f)exit} f' README.md >"$TMP/readme.por"

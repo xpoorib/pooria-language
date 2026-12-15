@@ -800,8 +800,9 @@ concrete type. POORIA never flows `Any` into a concrete type implicitly
 (§5.3); these functions perform the conversion at runtime. Each returns
 the value when it has the required type (`expect_num` also accepts `Int`
 and widens it; `expect_list` / `expect_map` return the *same* object,
-typed `List[Any]` / `Map[Any, Any]`, without copying) and otherwise
-raises a catchable `fault` naming the actual type, e.g.
+typed `List[Any]` / `Map[Any, Any]`, without copying; `expect_func`
+accepts closures and native functions and returns them as `Func`) and
+otherwise raises a catchable `fault` naming the actual type, e.g.
 `expected Int, got Text`.
 
 ---

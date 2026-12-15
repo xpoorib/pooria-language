@@ -13,3 +13,5 @@ native expect_bool(v as Any) as Bool.
 native expect_list(v as Any) as List[Any].
 
 native expect_map(v as Any) as Map[Any, Any].
+
+native expect_func(v as Any) as Func.
