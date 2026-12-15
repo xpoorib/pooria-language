@@ -22,7 +22,13 @@
 
 #ifdef _WIN32
 #include <direct.h>
+#include <io.h>
 #define mkdir(path, mode) _mkdir(path)
+/* The Windows CRT has neither fsync nor fchmod: _commit flushes a file
+ * descriptor to disk, and NTFS has no POSIX mode bits (ACLs apply), so
+ * fchmod is an argument-evaluating no-op. */
+#define fsync(fd) _commit(fd)
+#define fchmod(fd, mode) ((void)(fd), (void)(mode), 0)
 #ifndef S_ISLNK
 #define S_ISLNK(mode) 0
 #endif
