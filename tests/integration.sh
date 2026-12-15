@@ -675,7 +675,7 @@ Linux*|Darwin*)
   else
     fail=$((fail+1)); echo "FAIL fmt-atomic-readonly: source damaged"
   fi
-  nleft=$(ls -A "$RO" | wc -l)
+  nleft=$(ls -A "$RO" | wc -l | tr -d " ")  # BSD wc pads with spaces
   if [ "$nleft" = "1" ]; then
     pass=$((pass+1))
   else
