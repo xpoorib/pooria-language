@@ -311,3 +311,66 @@ CI 7/7 (run 49503495775) · `make` 0 warnings.
   and updated (fix list + evidence table).
 - Next: native `.i` tag audit → generics/traits (plan Phase 3) →
   stdlib exposure (JSON/hashing) → networking/DB foundations.
+
+---
+
+## Session log — 2026-12-13 (audit milestones 2–3 + framework readiness)
+
+Two stacked prompts active: (A) autonomous repo-wide audit & hardening
+(milestones 1–9), (B) POORIA Framework Readiness Upgrade. Baseline
+(recorded earlier this session) @`5d27250`: unit 506/0 · integration
+49/49 · spec 66/66 · 0 warnings. PR #14 (Phase 0–1 + type-safety) was
+owner-merged; `origin/main` = `7b1434a` (root-commit rewrite, tree
+identical to `5d27250`). Work continues on
+`arena/e7904d41-pooria-language` only; I never merge.
+
+Milestones completed this session (each: full `make test` + `make
+test-asan` green before commit/push):
+
+1. **M2 security fixes — `e139090`** (audit findings A–D):
+   symlink-safe fs traversal (`fs_is_symlink`/lstat, regular-file
+   bounded reads, atomic fmt writes, bounded pbc reads with
+   `POR_PBC_MAX_FILE`, hardened `por test` discovery/dedup).
+   unit 506 → 520; integration 49 → 64.
+
+2. **JSON module — `3f28f31`** (framework readiness): `lib/JSON.por`
+   (parse/stringify/stringify_pretty/valid) over fuzz-tested `json.c`;
+   spec §5.5 dynamic index-read on `Any` (index-ASSIGN through `Any`
+   still a compile error) + §12.7 `expect_list`/`expect_map` + §12.8.
+   unit → 523; integration → 67.
+
+3. **Networking — `496ae73`**: `src/net.c` blocking TCP (POSIX +
+   winsock, select-based timeouts, OS-validated handles — fixed an
+   fd_set overflow crash found by the new loopback test) exposed as
+   `Net.`; HTTP client `http_request_mem` (curl argv transport,
+   scheme allow-list http/https/file — audit §6 path-treatment fix)
+   exposed as `HTTP.`; spec §12.9. unit → 542 (pthread echo loopback);
+   integration → 70.
+
+4. **Files expansion — `6c00f3b`** (spec §12.5): size, mtime, copy
+   (streamed+atomic), move, rmdir, remove_all, join, normalize
+   (lexical, unit-tested edges), temp_file/temp_dir, cwd, is_symlink,
+   env/set_env/env_or. unit → 554; integration → 71.
+
+5. **Framework-readiness PoC — `47ea7cf`**:
+   `examples/framework-readiness/` — config (file+env precedence),
+   router (`:param` + query), middleware onion (logging + headers),
+   JSON handlers, sequential HTTP server in pure POORIA; plus
+   `Conversion.expect_func` (spec §12.7). Live-verified: 200/201/400/
+   404/405, middleware header, module state across requests.
+   integration → 80 (poc-* curl cases); examples → 15 (type-checks
+   all five files).
+
+Language findings recorded (not yet filed as issues): multi-line
+function parameter lists do not parse (single-line signatures);
+`else` + newline + `if` parses as an else-if chain (one `end`).
+
+- **Next actions**: `por lint`/`por doc`/`por clean` real
+  implementations (audit §5 CLI truthfulness) → root `SECURITY.md`
+  threat model → docs suite (`FRAMEWORK_READINESS_AUDIT`,
+  `FRAMEWORK_COMPATIBILITY`, CHANGELOG, STATUS, NETWORKING,
+  ASYNC_RUNTIME, FILESYSTEM, JSON, DATABASE_CONNECTIVITY,
+  DEVELOPER_TOOLING) → DB foundation decision (no system SQLite in
+  this sandbox; vendored amalgamation vs documented-blocked) → audit
+  milestones 4–9 (pkg zip e2e, registry/semver, Win/macOS HTTP, CI
+  gates) → open a new PR (never merge it).
