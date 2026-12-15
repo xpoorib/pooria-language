@@ -24,6 +24,8 @@ export const PRELUDE_ENTRIES: PreludeEntry[] = [
     doc: 'Parse Text as Int; raises an Error on bad input.' },
   { name: 'to_num', signature: 'to_num(v as Text) as Num',
     doc: 'Parse Text as Num; raises an Error on bad input.' },
+  { name: 'assert', signature: 'assert(cond as Bool, msg as Text) as Void',
+    doc: 'No-op when cond is true; otherwise raises an Error (kind "assertion") with "assertion failed: <msg>".' },
 ];
 
 export function preludeEntry(name: string): PreludeEntry | undefined {
