@@ -15,7 +15,6 @@
  */
 
 #define MAX_STACK_DEPTH 16384
-#define POR_N_PRELUDE_MAX 7
 
 typedef struct {
   const Image *im;
@@ -145,10 +144,10 @@ static int verify_proto(Ver *v, int pidx) {
         uint16_t slot = get_u16(p + 1);
         int limit = 0;
         for (int i = 0; i < im->n_modules; i++) {
-          int l = POR_N_PRELUDE_MAX + im->modules[i].n_globals;
+          int l = POR_N_PRELUDE + im->modules[i].n_globals;
           if (l > limit) limit = l;
         }
-        if (limit < POR_N_PRELUDE_MAX) limit = 65535;
+        if (limit < POR_N_PRELUDE) limit = 65535;
         if (slot >= limit) {
           verr(v, pr, pos, "global slot %u out of range", slot);
           goto fail;
@@ -413,7 +412,7 @@ int image_verify(const Image *im, char **err) {
       *err = por_strdup("module init prototype captures upvalues");
       return -1;
     }
-    if (m->n_globals < 0 || POR_N_PRELUDE_MAX + m->n_globals > 65535) {
+    if (m->n_globals < 0 || POR_N_PRELUDE + m->n_globals > 65535) {
       *err = por_strdup("module global count out of range");
       return -1;
     }

@@ -837,6 +837,25 @@ static Value n_date_map(VM *vm, Value *args, int argc) {
 
 /* ---- the registry ----------------------------------------------------- */
 
+/* assert(cond, msg): no-op when cond is true; raises an "assertion"
+ * error with "assertion failed: <msg>" otherwise (used by `por test`). */
+static Value n_assert(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_BOOL) {
+    bad_arg(vm, "assert", 1, "Bool");
+    return val_nil();
+  }
+  if (args[1].tag != VAL_OBJ || args[1].o->kind != OBJ_STR) {
+    bad_arg(vm, "assert", 2, "Text");
+    return val_nil();
+  }
+  if (!args[0].b) {
+    Str *m = (Str *)args[1].o;
+    vm_raise_msg(vm, "assertion", "assertion failed: %s", m->bytes);
+  }
+  return val_nil();
+}
+
 static const NativeEntry TABLE[] = {
   /* prelude */
   {"print", n_print, 1},
@@ -846,6 +865,7 @@ static const NativeEntry TABLE[] = {
   {"to_text", n_to_text, 1},
   {"to_int", n_to_int, 1},
   {"to_num", n_to_num, 1},
+  {"assert", n_assert, 2},
   /* math */
   {"sqrt", n_sqrt, 1}, {"sin", n_sin, 1}, {"cos", n_cos, 1}, {"tan", n_tan, 1},
   {"exp", n_exp, 1}, {"log", n_log, 1}, {"pow", n_pow, 2}, {"atan2", n_atan2, 2},

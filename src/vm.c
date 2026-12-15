@@ -945,10 +945,11 @@ static int run(VM *vm) {
 
 /* ================= construction ======================================== */
 
-/* Fill the 7 prelude slots of a module with native values. */
+/* Fill the POR_N_PRELUDE prelude slots of a module with native values. */
 static int fill_prelude(VM *vm, ModuleObj *m) {
-  static const char *names[7] = {
-    "print", "input", "len", "type_of", "to_text", "to_int", "to_num"
+  static const char *names[8] = {
+    "print", "input", "len", "type_of", "to_text", "to_int", "to_num",
+    "assert"
   };
   for (int i = 0; i < POR_N_PRELUDE; i++) {
     const NativeEntry *ne = native_find(names[i]);
