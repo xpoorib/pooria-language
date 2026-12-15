@@ -808,10 +808,12 @@ static void test_runtime_hardening(void) {
   /* (a) closure capture count must match the child proto's upvalues */
   expect_image_reject(fill_closure_nc_mismatch, "closure-nc-mismatch",
                       "captures");
+  printf("hc:a\n");
 
   /* (b) module init protos must not capture upvalues */
   expect_image_reject(fill_init_upvalues, "init-upvalues",
                       "captures upvalues");
+  printf("hc:b\n");
 
   /* (c) nested huge frames: graceful fault, not OOM or segfault */
   {
@@ -834,8 +836,10 @@ static void test_runtime_hardening(void) {
     image_free(im);
     free(im);
   }
+  printf("hc:c-end\n");
 
   /* (d) the collector actually frees unrooted objects and keeps roots */
+  printf("hc:d-start\n");
   {
     CompileSession cs;
     cs_init(&cs);
@@ -870,8 +874,10 @@ static void test_runtime_hardening(void) {
     }
     cs_free(&cs);
   }
+  printf("hc:d-end\n");
 
   /* (e) map probes terminate on a table with no empty slots */
+  printf("hc:e-start\n");
   {
     CompileSession cs;
     cs_init(&cs);
@@ -905,6 +911,7 @@ static void test_runtime_hardening(void) {
     }
     cs_free(&cs);
   }
+  printf("hc:e-end\n");
 }
 
 /* Milestone 2: bounded file reads + atomic writes (fs.c). */
