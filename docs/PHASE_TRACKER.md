@@ -30,30 +30,51 @@ CI 7/7 (run 49503495775) · `make` 0 warnings.
 - **Evidence**: this file + IMPLEMENTATION_STATUS §6 table.
 
 ## Phase 1 — Language specification
-**Status: IN PROGRESS**
+**Status: COMPLETED** (2026-12-13)
 
-- **Implemented so far (foundation)**: `spec/POORIA.md` — 12 sections
-  covering design identity, lexical structure, program structure,
-  declarations, type system, statements, expressions, modules, execution
-  model, reserved scope, EBNF grammar summary and stdlib contracts;
-  spec-cited regression tests inside `tests/unit.c` (e.g. T-1 typing:
-  `[1,2.5]`→`List[Num]`, `List[Int]` rejection, `[]`→`List[Any]`).
-- **Files changed**: (pending — see session log below).
-- **Tests executed**: baseline suites above (green throughout).
-- **Known limitations**: the required canonical file
-  `docs/language-spec.md` does not exist yet; no dedicated
-  spec-conformance suite; no compatibility policy document.
-- **Remaining work**:
-  1. Decide/migrate canonical spec location: make `docs/language-spec.md`
-     the canonical spec (content audited from `spec/POORIA.md`), leave
-     `spec/POORIA.md` as a pointer stub so old links keep working; update
-     references (README, docs, tests that cite `spec/POORIA.md`).
-  2. Audit every spec statement against compiler behavior; fix drift.
-  3. Write language compatibility policy (what may change before 1.0,
-     what freezes at 1.0).
-  4. Build a spec-conformance suite (spec examples + normative rules as
-     executable tests).
-- **Evidence**: (pending).
+- **Implemented**:
+  1. Canonical spec migrated to `docs/language-spec.md` (git history
+     preserved); `spec/POORIA.md` is a pointer stub so old links resolve.
+     All live references updated (README ×3, ROADMAP, CONTRIBUTING,
+     STATUS).
+  2. Audit against the implementation fixed real drift:
+     - §9 falsely claimed bytecode verification includes a **CRC** — no
+       CRC exists; now documents magic + format version + structural
+       checks (and where integrity actually comes from: SHA-256 in the
+       package layer).
+     - Added **§5.7 Numeric behavior and overflow** (verified in
+       `src/vm.c`): checked `+ - *` and unary `-` raising catchable
+       `fault`, truncation toward zero for `/`, dividend-sign `%`,
+       `INT64_MIN % -1 == 0`, zero-division faults, IEEE-754 `Num`.
+     - Added **§7.5 Evaluation order** (verified in `src/codegen.c`):
+       left-to-right operands/args/indices, record literals in
+       **declaration order** (previously undocumented).
+     - §5.5: Text indexing is code-point based with bounds `fault`
+       (verified: `str_char_count`/`str_byte_index`).
+     - §7.1: `len` counts code points.
+  3. **§13 Compatibility policy**: pre-1.0 change rules, 1.0 freeze set,
+     bytecode versioning contract (`POBC` v1, reject-unknown-version),
+     deprecation rules, platform = CI-proven only.
+  4. **Spec-conformance suite** `tests/spec.sh` — 45 cases citing their
+     normative sections (positive run-exact, compile-reject, runtime-fault
+     families), wired into `make test`.
+  5. VS Code extension prelude synced to the 8-name prelude (assert was
+     missing since PR #13): `prelude.ts`, `lexer.ts` + two tests (one
+     strengthened from length-only to exact-name equality).
+- **Files changed**: `docs/language-spec.md` (moved+edited),
+  `spec/POORIA.md` (stub), `README.md`, `ROADMAP.md`,
+  `docs/CONTRIBUTING.md`, `docs/STATUS.md`, `tests/spec.sh` (new),
+  `Makefile`, `vscode/src/shared/{prelude,lexer}.ts`,
+  `vscode/src/test/{lexer,stdlib}.test.ts`.
+- **Tests executed**: `make test` (unit 496, pkg 149, integration 49,
+  package 69, examples 10, fuzz 7, **spec 45**), `cd vscode && npm test`
+  (89). Full results in session log.
+- **Known limitations**: spec still documents 0.1 only; sections cited
+  by historical audit docs (`§5.7` = scope in old numbering) may point at
+  renumbered sections — historical docs are archives, not updated.
+- **Remaining work**: none for Phase 1.
+- **Evidence**: `tests/spec.sh` → `spec: 45 passed, 0 failed`; all other
+  suites green; vscode 89 passing.
 
 ## Phase 2 — Compiler architecture
 **Status: IN PROGRESS**
@@ -254,7 +275,15 @@ CI 7/7 (run 49503495775) · `make` 0 warnings.
   owner); rebuilt (0 warnings); full suite green (496/49/149/69/10/7);
   audited source/spec/docs/CI; wrote `docs/IMPLEMENTATION_STATUS.md`
   and this tracker; committed as the Phase 0 unit.
-- **Next actions**: execute Phase 1 (canonical `docs/language-spec.md`
-  migration + drift audit + compatibility policy + spec-conformance
-  suite), then Phase 2 audit; after each unit: full `make test`, commit,
-  push, open PR (one open PR at a time), update this tracker.
+- **2026-12-13 (Phase 1)**: canonical spec at `docs/language-spec.md`
+  (pointer stub left at `spec/POORIA.md`); audit fixed the false CRC
+  claim and added §5.7 numeric behavior, §7.5 evaluation order,
+  code-point indexing, §13 compatibility policy; new `tests/spec.sh`
+  (45 cases) wired into `make test`; VS Code prelude synced to 8 names
+  (assert) — 89 passing; references updated across README/ROADMAP/
+  CONTRIBUTING/STATUS; trackers refreshed.
+- **Next actions**: Phase 2 audit (optimization/const-eval inventory,
+  error-message quality tests, internal-interface documentation), then
+  Phase 3 feature decisions (interpolation, visibility, pattern
+  matching, generics); after each unit: full `make test`, commit, push,
+  keep the single open PR current, update this tracker.
