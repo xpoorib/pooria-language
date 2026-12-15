@@ -21,7 +21,7 @@ without a `src/portable.h` shim.
 ## Ground rules
 
 - **Never weaken or delete a test** to make CI green. Fix the code, or
-  document a deliberate behavior change in `spec/POORIA.md` and the PR.
+  document a deliberate behavior change in `docs/language-spec.md` and the PR.
 - **No fake features.** Commands are only exposed in `por help` after they
   work. Stubs print `not available in this release` and exit 2 — that is
   the honest placeholder, not a mock.

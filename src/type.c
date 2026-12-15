@@ -88,6 +88,31 @@ int type_compatible(Type *want, Type *got) {
   return 0;
 }
 
+/* Assignability (spec 5.3): the strict rule used for assignment,
+ * arguments, fields and returns. Unlike type_compatible (equality, where
+ * Any compares with everything in either direction), Any never flows INTO
+ * a concrete type here, and List/Map are INVARIANT: mutable collections
+ * must not alias across element types, because writes through one view
+ * would violate the other. Widening stays one-way (Int into Num). */
+int type_assignable(Type *want, Type *got) {
+  if (!want || !got) return 1;
+  if (want->kind == TY_POISON || got->kind == TY_POISON) return 1;
+  if (type_eq(want, got)) return 1;
+  if (want->kind == TY_ANY) return 1;          /* Any accepts anything */
+  if (want->kind == TY_NUM && got->kind == TY_INT) return 1;
+  if (want->kind == TY_LIST && got->kind == TY_LIST)
+    return type_assignable(want->arg0, got->arg0) &&
+           type_assignable(got->arg0, want->arg0);
+  if (want->kind == TY_MAP && got->kind == TY_MAP)
+    return type_assignable(want->arg0, got->arg0) &&
+           type_assignable(got->arg0, want->arg0) &&
+           type_assignable(want->arg1, got->arg1) &&
+           type_assignable(got->arg1, want->arg1);
+  if (want->kind == TY_FUNC && got->kind == TY_FUNC) return 1;
+  if (want->kind == TY_ERROR && got->kind == TY_ERROR) return 1;
+  return 0;
+}
+
 char *type_to_string(Arena *a, Type *t) {
   if (!t) return arena_strdup(a, "?");
   switch (t->kind) {

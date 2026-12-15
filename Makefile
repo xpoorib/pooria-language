@@ -78,6 +78,7 @@ test: por tests/unit tests/pkg $(TEST_EXTRA)
 	bash tests/integration.sh
 	bash tests/package.sh
 	bash tests/examples.sh
+	bash tests/spec.sh
 
 # Reproducible micro-benchmarks (see bench/README.md; measure before
 # optimizing, never quote these as cross-language claims)

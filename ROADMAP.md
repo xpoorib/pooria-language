@@ -69,7 +69,7 @@ compiler builds the POORIA compiler, which then rebuilds itself.)
 
 ## Versioning
 
-- **v0.1 (current)** — the language as specified in `spec/POORIA.md`,
+- **v0.1 (current)** — the language as specified in `docs/language-spec.md`,
   compiler + VM in C, standard library modules listed there.
 - v0.2 — Stage 2 exit: library + performance + freeze.
 - v1.0 — Stage 5 demonstrated: self-hosting bootstrap, stable spec.

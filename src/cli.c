@@ -332,9 +332,23 @@ int main(int argc, char **argv) {
     }
     return por_fmt_main(fargv, nopts, check);
   }
-  if (strcmp(cmd, "pkg") == 0 || strcmp(cmd, "dbg") == 0 ||
-      strcmp(cmd, "lsp") == 0 || strcmp(cmd, "lint") == 0 ||
-      strcmp(cmd, "doc") == 0 || strcmp(cmd, "clean") == 0) {
+  if (strcmp(cmd, "pkg") == 0) {
+    /* The package manager is real but its subcommands live at the top
+     * level (por install, por publish, ...). Bare `por pkg` is help. */
+    if (argc == 2 || (argc == 3 && (strcmp(argv[2], "--help") == 0 ||
+                                    strcmp(argv[2], "-h") == 0))) {
+      usage(stdout);
+      return 0;
+    }
+    fprintf(stderr,
+            "por pkg: package commands are top-level: por install, "
+            "por remove, por update, por list, por search, por info, "
+            "por verify, por publish, por validate (see 'por --help')\n");
+    return 2;
+  }
+  if (strcmp(cmd, "dbg") == 0 || strcmp(cmd, "lsp") == 0 ||
+      strcmp(cmd, "lint") == 0 || strcmp(cmd, "doc") == 0 ||
+      strcmp(cmd, "clean") == 0) {
     fprintf(stderr, "por %s: not available in this release (see ROADMAP.md)\n", cmd);
     return 2;
   }

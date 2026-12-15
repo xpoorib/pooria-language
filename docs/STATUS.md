@@ -11,7 +11,7 @@ documents are scoped as follows:
 | `docs/GITHUB_LINGUIST_SUPPORT.md` | Linguist upstream status + blocker |
 | `docs/ENGINEERING_AUDIT.md`, `docs/ENGINEERING_ROADMAP.md` | **HISTORICAL** — Phase 0–2 records, kept for provenance; their test counts are dated snapshots, not current |
 | `ROADMAP.md` (root) | feature/version ladder (user-facing) |
-| `spec/POORIA.md` | language definition (what the implementation must do) |
+| `docs/language-spec.md` | language definition (what the implementation must do); `spec/POORIA.md` is a pointer stub |
 
 Last updated: **2026-12-14**, on branch `arena/e7904d41-pooria-language`
 (PR #12 open).

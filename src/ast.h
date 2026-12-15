@@ -146,6 +146,7 @@ Type *type_named(Arena *a, const char *name);
 
 int type_eq(Type *x, Type *y);          /* structural equality */
 int type_compatible(Type *want, Type *got); /* spec §5.3 "want accepts got" */
+int type_assignable(Type *want, Type *got); /* strict: assignment/args */
 char *type_to_string(Arena *a, Type *t);
 
 #endif

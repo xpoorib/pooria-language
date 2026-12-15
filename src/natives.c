@@ -856,6 +856,42 @@ static Value n_assert(VM *vm, Value *args, int argc) {
   return val_nil();
 }
 
+/* Conversion (spec 12.7): explicit, checked conversions from dynamic
+ * (Any) values into concrete types. A mismatch raises a catchable
+ * fault instead of silently reinterpreting the value. */
+static Value n_expect_int(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag == VAL_INT) return args[0];
+  vm_raise_msg(vm, "fault", "expected Int, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+static Value n_expect_num(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag == VAL_NUM) return args[0];
+  if (args[0].tag == VAL_INT) return val_num((double)args[0].i);
+  vm_raise_msg(vm, "fault", "expected Num, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+static Value n_expect_text(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag == VAL_OBJ && args[0].o->kind == OBJ_STR) return args[0];
+  vm_raise_msg(vm, "fault", "expected Text, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+static Value n_expect_bool(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag == VAL_BOOL) return args[0];
+  vm_raise_msg(vm, "fault", "expected Bool, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
 static const NativeEntry TABLE[] = {
   /* prelude */
   {"print", n_print, 1},
@@ -866,6 +902,9 @@ static const NativeEntry TABLE[] = {
   {"to_int", n_to_int, 1},
   {"to_num", n_to_num, 1},
   {"assert", n_assert, 2},
+  /* conversion (spec 12.7) */
+  {"expect_int", n_expect_int, 1}, {"expect_num", n_expect_num, 1},
+  {"expect_text", n_expect_text, 1}, {"expect_bool", n_expect_bool, 1},
   /* math */
   {"sqrt", n_sqrt, 1}, {"sin", n_sin, 1}, {"cos", n_cos, 1}, {"tan", n_tan, 1},
   {"exp", n_exp, 1}, {"log", n_log, 1}, {"pow", n_pow, 2}, {"atan2", n_atan2, 2},
