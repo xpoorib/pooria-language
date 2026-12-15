@@ -1,6 +1,7 @@
 /* The `por` command-line compiler and runner. */
 
 #include "cmd_test.h"
+#include "fmt.h"
 #include "compile.h"
 #include "cmd_pkg.h"
 #include "vm.h"
@@ -217,6 +218,7 @@ static void usage(FILE *out) {
     "                           compile to a .pbc bytecode file\n"
     "  por check <file.por>     parse, analyze and verify without running\n"
     "  por test [paths...]      run *_test.por programs (see --help)\n"
+    "  por fmt [--check] <path> format source in place (comments kept)\n"
     "  por dis <file>           disassemble a .por or .pbc file\n"
     "  por repl                 start the interactive REPL\n"
     "  por <file.por>           shorthand for 'por run'\n"
@@ -303,6 +305,33 @@ int main(int argc, char **argv) {
   if (strcmp(cmd, "publish") == 0) return cmd_publish(argc - 2, argv + 2);
   if (strcmp(cmd, "validate") == 0) return cmd_validate(argc - 2, argv + 2);
   if (strcmp(cmd, "test") == 0) return cmd_test(argc - 2, argv + 2);
+  if (strcmp(cmd, "fmt") == 0) {
+    int check = 0;
+    int nopts = 0;
+    char **fargv = argv + 2; /* skip "<exe> fmt" */
+    int fargc = argc - 2;
+    for (int i = 0; i < fargc; i++) {
+      if (strcmp(fargv[i], "--check") == 0) check = 1;
+      else if (strcmp(fargv[i], "--help") == 0 || strcmp(fargv[i], "-h") == 0) {
+        printf("usage: por fmt [--check] <file|dir>...\n"
+               "  Formats POORIA source in place (or, with --check, only\n"
+               "  lists files that are not canonically formatted).\n"
+               "  Comments are preserved. Exit codes: 0 ok, 1 changes\n"
+               "  needed (--check), 2 syntax or IO errors.\n");
+        return 0;
+      } else if (fargv[i][0] == '-' && fargv[i][1]) {
+        fprintf(stderr, "pooria fmt: unknown option '%s'\n", fargv[i]);
+        return 2;
+      } else {
+        fargv[nopts++] = fargv[i];
+      }
+    }
+    if (nopts == 0) {
+      fprintf(stderr, "usage: por fmt [--check] <file|dir>...\n");
+      return 2;
+    }
+    return por_fmt_main(fargv, nopts, check);
+  }
   if (strcmp(cmd, "pkg") == 0 || strcmp(cmd, "dbg") == 0 ||
       strcmp(cmd, "lsp") == 0 || strcmp(cmd, "lint") == 0 ||
       strcmp(cmd, "doc") == 0 || strcmp(cmd, "clean") == 0) {

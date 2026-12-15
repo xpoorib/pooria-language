@@ -100,6 +100,8 @@ struct Node {
   Type *type;           /* annotation (in) / inferred type (out) */
 
   Node *a, *b, *c, *d;  /* child slots (meaning depends on kind) */
+  int end_line;      /* line of the closing 'end' (block constructs;
+                        0 when not recorded) */
 
   Node **items; int n_items;
   Node **items2; int n_items2;   /* second list (map values) */

@@ -231,6 +231,7 @@ static Node *parse_primary(Parser *p) {
         if (!s) return NULL;
         list_push(p, &body->items, &body->n_items, s);
       }
+      n->end_line = p->cur.line; /* formatter: closing end line */
       if (!expect(p, TK_END, "'end' to close function")) return NULL;
       n->a = body;
       return n;
@@ -513,6 +514,7 @@ static Node *parse_stmt(Parser *p) {
           if (!n->c) return NULL;
         }
       }
+      n->end_line = p->cur.line; /* formatter: closing end line */
       if (!expect(p, TK_END, "'end' to close if")) return NULL;
       return n;
     }
@@ -525,6 +527,7 @@ static Node *parse_stmt(Parser *p) {
       static const TokenKind terms[] = {TK_END, TK_EOF};
       n->b = parse_block_until(p, terms, 2);
       if (!n->b) return NULL;
+      n->end_line = p->cur.line; /* formatter: closing end line */
       if (!expect(p, TK_END, "'end' to close while")) return NULL;
       return n;
     }
@@ -541,7 +544,8 @@ static Node *parse_stmt(Parser *p) {
         static const TokenKind terms[] = {TK_END, TK_EOF};
         n->b = parse_block_until(p, terms, 2);
         if (!n->b) return NULL;
-        if (!expect(p, TK_END, "'end' to close for")) return NULL;
+        n->end_line = p->cur.line; /* formatter: closing end line */
+      if (!expect(p, TK_END, "'end' to close for")) return NULL;
         return n;
       } else if (accept(p, TK_FROM)) {
         Node *n = nn(p, N_FORRANGE);
@@ -559,7 +563,8 @@ static Node *parse_stmt(Parser *p) {
         static const TokenKind terms[] = {TK_END, TK_EOF};
         n->d = parse_block_until(p, terms, 2);
         if (!n->d) return NULL;
-        if (!expect(p, TK_END, "'end' to close for")) return NULL;
+        n->end_line = p->cur.line; /* formatter: closing end line */
+      if (!expect(p, TK_END, "'end' to close for")) return NULL;
         return n;
       }
       perr(p, "expected 'in' or 'from' after loop variable");
@@ -617,6 +622,7 @@ static Node *parse_stmt(Parser *p) {
       static const TokenKind terms[] = {TK_END, TK_EOF};
       n->d = parse_block_until(p, terms, 2);
       if (!n->d) return NULL;
+      n->end_line = p->cur.line; /* formatter: closing end line */
       if (!expect(p, TK_END, "'end' to close attempt")) return NULL;
       return n;
     }
@@ -637,6 +643,7 @@ static Node *parse_stmt(Parser *p) {
       static const TokenKind terms[] = {TK_END, TK_EOF};
       n->a = parse_block_until(p, terms, 2);
       if (!n->a) return NULL;
+      n->end_line = p->cur.line; /* formatter: closing end line */
       if (!expect(p, TK_END, "'end' to close function")) return NULL;
       return n;
     }
