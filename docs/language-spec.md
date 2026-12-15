@@ -814,6 +814,70 @@ Dynamic access: a parsed value is `Any`; index it (`d["key"]` yields
 
 ---
 
+### 12.9 Networking (`Net`, `HTTP`)
+
+### TCP sockets (`use Net.`)
+
+`Net` exposes blocking TCP primitives. Sockets are opaque positive
+`Int` handles; every operation validates the handle through the OS, so
+a closed or foreign handle raises a fault instead of touching an
+unrelated descriptor.
+
+```
+Net.tcp_listen(host as Text, port as Int, backlog as Int) as Int
+Net.tcp_connect(host as Text, port as Int, timeout_ms as Int) as Int
+Net.tcp_accept(server as Int, timeout_ms as Int) as Int
+Net.tcp_send(sock as Int, data as Text) as Int
+Net.tcp_recv(sock as Int, max_bytes as Int, timeout_ms as Int) as Text
+Net.tcp_close(sock as Int) as Bool
+Net.tcp_set_timeout(sock as Int, timeout_ms as Int) as Bool
+Net.tcp_local_port(sock as Int) as Int
+```
+
+- Timeouts are milliseconds; `timeout_ms <= 0` waits indefinitely.
+  `accept` and `recv` report a timeout as a fault (kind `net`).
+- `port` 0 on `listen` binds an ephemeral port; read it back with
+  `tcp_local_port`.
+- `tcp_send` returns the number of bytes sent (the UTF-8 byte length
+  of `data`); `tcp_recv` returns up to `max_bytes` bytes (1..16 MiB) as
+  `Text`, and `""` with no fault means the peer closed the connection.
+- Failures raise catchable faults with kind `net`.
+- The API is synchronous: a single-threaded program cannot serve and
+  connect concurrently on one thread. Concurrency support is a staged,
+  documented foundation (see `docs/ASYNC_RUNTIME.md`); this module
+  makes no async claims.
+- Implemented with POSIX sockets on Linux/macOS and winsock on Windows
+  (MSYS2). DNS resolution uses `getaddrinfo`.
+
+### HTTP client (`use HTTP.`)
+
+```
+HTTP.http_request(method as Text, url as Text,
+                  headers as Map[Any, Any], body as Text,
+                  timeout_ms as Int) as Map[Any, Any]
+HTTP.get(url as Text) as Map[Any, Any]
+HTTP.post(url as Text, body as Text) as Map[Any, Any]
+HTTP.put(url as Text, body as Text) as Map[Any, Any]
+HTTP.delete(url as Text) as Map[Any, Any]
+```
+
+- The result map has `"status"` (`Int`), `"body"` (`Text`) and
+  `"headers"` (`Map[Text, Text]`, header names lowercased for
+  case-insensitive lookup).
+- Only `http://`, `https://` and `file://` (or a plain local path) are
+  accepted; any other scheme raises a fault with kind `http` instead of
+  being treated as a filesystem path.
+- `http(s)` requires the system `curl` in `PATH`; the command is built
+  as an argv vector (never through a shell), the same transport the
+  package manager uses. `file://` and local paths are read directly and
+  report status 200 with no headers.
+- Redirects are followed. HTTP 4xx/5xx responses are returned normally
+  (read `status`); transport failures raise kind `http`.
+- `timeout_ms` applies to the whole request; for `http(s)` it is
+  rounded up to whole seconds (curl granularity), and `0` selects the
+  library default (30 s). Response bodies are capped at 64 MiB by
+  default. For `file://` the timeout does not apply.
+
 ## 13. Compatibility policy
 
 **Before 1.0.** POORIA is pre-1.0: syntax, semantics, the standard

@@ -755,5 +755,59 @@ end
 EOF
 check "json-errors" 0 "$(printf 'caught json\ncaught json\ncaught json')" $POR run "$TMP/json3.por"
 
+# --- Net module (spec 12.9): loopback behaviour a single-threaded
+# --- program can observe deterministically ------------------------------
+cat > "$TMP/net1.por" <<'EOF'
+use Net.
+let srv be Net.tcp_listen("127.0.0.1", 0, 4).
+let p be Net.tcp_local_port(srv).
+print("port " + to_text(p > 0)).
+print(to_text(Net.tcp_close(srv))).
+attempt
+  let s be Net.tcp_connect("127.0.0.1", 1, 500).
+  print("connected").
+rescue e as Error
+  print("caught " + e.kind).
+end
+let srv2 be Net.tcp_listen("127.0.0.1", 0, 4).
+attempt
+  let c be Net.tcp_accept(srv2, 250).
+  print("accepted").
+rescue e2 as Error
+  print("caught " + e2.kind).
+end
+print(to_text(Net.tcp_close(srv2))).
+attempt
+  let n be Net.tcp_send(99999, "x").
+  print("sent").
+rescue e3 as Error
+  print("caught " + e3.kind).
+end
+EOF
+check "net-loopback" 0 "$(printf 'port true\ntrue\ncaught net\ncaught net\ntrue\ncaught net')" $POR run "$TMP/net1.por"
+
+# --- HTTP module (spec 12.9): file target + response map + scheme guard
+printf 'hello from fixture' > "$TMP/http_body.txt"
+cat > "$TMP/httpf.por" <<EOF
+use HTTP.
+use Conversion.
+let r be HTTP.get("file://$TMP/http_body.txt").
+print(to_text(Conversion.expect_int(r["status"]))).
+print(r["body"]).
+print(to_text(type_of(r["headers"]))).
+EOF
+check "http-file" 0 "$(printf '200\nhello from fixture\nMap')" $POR run "$TMP/httpf.por"
+
+cat > "$TMP/httpscheme.por" <<'EOF'
+use HTTP.
+attempt
+  let r be HTTP.get("ftp://example.com/x").
+  print("fetched").
+rescue e as Error
+  print("caught " + e.kind).
+end
+EOF
+check "http-scheme" 0 "$(printf 'caught http')" $POR run "$TMP/httpscheme.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

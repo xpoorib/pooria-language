@@ -17,6 +17,8 @@
 
 #include "portable.h"
 #include "json.h"
+#include "net.h"
+#include "http.h"
 
 /* ---- small helpers ---------------------------------------------------- */
 
@@ -1111,6 +1113,267 @@ static Value n_expect_bool(VM *vm, Value *args, int argc) {
   return val_nil();
 }
 
+
+/* --------------------------------------------------------------------
+ * Net (spec 12.9): blocking TCP sockets. Handles are Int descriptors;
+ * errors raise catchable faults with kind "net".
+ * ------------------------------------------------------------------ */
+static Value n_tcp_listen(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "tcp_listen", 0, "Text"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 0 || args[1].i > 65535) {
+    bad_arg(vm, "tcp_listen", 1, "Int in 0..65535"); return val_nil();
+  }
+  if (args[2].tag != VAL_INT || args[2].i < 0) {
+    bad_arg(vm, "tcp_listen", 2, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  int h = por_tcp_listen(((Str *)args[0].o)->bytes, (int)args[1].i,
+                         (int)args[2].i, err, sizeof err);
+  if (h < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "listen failed");
+    return val_nil();
+  }
+  return val_int(h);
+}
+
+static Value n_tcp_connect(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "tcp_connect", 0, "Text"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 1 || args[1].i > 65535) {
+    bad_arg(vm, "tcp_connect", 1, "Int in 1..65535"); return val_nil();
+  }
+  if (args[2].tag != VAL_INT || args[2].i < 0) {
+    bad_arg(vm, "tcp_connect", 2, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  int h = por_tcp_connect(((Str *)args[0].o)->bytes, (int)args[1].i,
+                          (int)args[2].i, err, sizeof err);
+  if (h < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "connect failed");
+    return val_nil();
+  }
+  return val_int(h);
+}
+
+static Value n_tcp_accept(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_accept", 0, "Int socket handle"); return val_nil();
+  }
+  if (args[1].tag != VAL_INT || args[1].i < 0) {
+    bad_arg(vm, "tcp_accept", 1, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  int h = por_tcp_accept((int)args[0].i, (int)args[1].i, err, sizeof err);
+  if (h < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "accept failed");
+    return val_nil();
+  }
+  return val_int(h);
+}
+
+static Value n_tcp_send(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_send", 0, "Int socket handle"); return val_nil();
+  }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "tcp_send", 1, "Text"); return val_nil(); }
+  Str *data = (Str *)args[1].o;
+  char err[256];
+  long n = por_tcp_send((int)args[0].i, data->bytes, (size_t)data->len,
+                        err, sizeof err);
+  if (n < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "send failed");
+    return val_nil();
+  }
+  return val_int(n);
+}
+
+static Value n_tcp_recv(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_recv", 0, "Int socket handle"); return val_nil();
+  }
+  if (args[1].tag != VAL_INT || args[1].i < 1 || args[1].i > 16777216) {
+    bad_arg(vm, "tcp_recv", 1, "Int in 1..16777216"); return val_nil();
+  }
+  if (args[2].tag != VAL_INT || args[2].i < 0) {
+    bad_arg(vm, "tcp_recv", 2, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  size_t n = 0;
+  char *buf = por_tcp_recv((int)args[0].i, (size_t)args[1].i, (int)args[2].i,
+                           &n, err, sizeof err);
+  if (!buf) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "recv failed");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, buf, (int)n));
+  free(buf);
+  return v;
+}
+
+static Value n_tcp_close(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_close", 0, "Int socket handle"); return val_nil();
+  }
+  char err[256];
+  if (por_tcp_close((int)args[0].i, err, sizeof err) != 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "close failed");
+    return val_nil();
+  }
+  return val_bool(1);
+}
+
+static Value n_tcp_set_timeout(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_set_timeout", 0, "Int socket handle"); return val_nil();
+  }
+  if (args[1].tag != VAL_INT || args[1].i < 0) {
+    bad_arg(vm, "tcp_set_timeout", 1, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  if (por_tcp_set_timeout((int)args[0].i, (int)args[1].i, err, sizeof err) != 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "setsockopt failed");
+    return val_nil();
+  }
+  return val_bool(1);
+}
+
+static Value n_tcp_local_port(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_local_port", 0, "Int socket handle"); return val_nil();
+  }
+  char err[256];
+  int port = por_tcp_local_port((int)args[0].i, err, sizeof err);
+  if (port < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "getsockname failed");
+    return val_nil();
+  }
+  return val_int(port);
+}
+
+/* --------------------------------------------------------------------
+ * HTTP client (spec 12.9). Returns Map with "status" (Int), "body"
+ * (Text) and "headers" (Map[Text,Text], names lowercased). Errors
+ * raise catchable faults with kind "http".
+ * ------------------------------------------------------------------ */
+static Value n_http_request(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "http_request", 0, "Text method"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "http_request", 1, "Text url"); return val_nil(); }
+  if (!arg_is(args, argc, 2, OBJ_MAP)) { bad_arg(vm, "http_request", 2, "Map"); return val_nil(); }
+  if (!arg_is(args, argc, 3, OBJ_STR)) { bad_arg(vm, "http_request", 3, "Text body"); return val_nil(); }
+  if (args[4].tag != VAL_INT || args[4].i < 0) {
+    bad_arg(vm, "http_request", 4, "Int >= 0"); return val_nil();
+  }
+  Map *hm = (Map *)args[2].o;
+  if (hm->len > 32) {
+    vm_raise_msg(vm, "http", "too many headers (max 32)");
+    return val_nil();
+  }
+  const char **ha = NULL;
+  int nh = 0;
+  if (hm->len > 0) {
+    ha = por_alloc((size_t)hm->len * 2 * sizeof(char *));
+    for (int i = 0; i < hm->cap; i++) {
+      if (hm->state[i] != 1) continue;
+      if (!is_obj(hm->keys[i], OBJ_STR) || !is_obj(hm->vals[i], OBJ_STR)) {
+        free(ha);
+        vm_raise_msg(vm, "http", "header names and values must be Text");
+        return val_nil();
+      }
+      ha[2 * nh] = ((Str *)hm->keys[i].o)->bytes;
+      ha[2 * nh + 1] = ((Str *)hm->vals[i].o)->bytes;
+      nh++;
+    }
+  }
+  HttpOpts o;
+  o.timeout_s = (int)((args[4].i + 999) / 1000); /* 0 = library default */
+  o.max_bytes = 0;
+  char err[512];
+  int status = 0;
+  char *hdrs = NULL;
+  uint8_t *body = NULL;
+  size_t blen = 0;
+  int rc = http_request_mem(((Str *)args[0].o)->bytes, ((Str *)args[1].o)->bytes,
+                            ha, nh, ((Str *)args[3].o)->bytes,
+                            (size_t)((Str *)args[3].o)->len, &o, &status,
+                            &hdrs, &body, &blen, err, sizeof err);
+  free(ha);
+  if (rc != 0) {
+    free(hdrs);
+    vm_raise_msg(vm, "http", "%s", err[0] ? err : "request failed");
+    return val_nil();
+  }
+
+  /* response map: status, body, headers */
+  Value resp = val_obj(map_new(vm, 3));
+  vm_push(vm, resp);
+  {
+    Value k = val_obj(str_new(vm, "status", 6));
+    vm_push(vm, k);
+    map_set(vm, (Map *)resp.o, k, val_int(status));
+    (void)vm_pop(vm);
+  }
+  {
+    Value k = val_obj(str_new(vm, "body", 4));
+    vm_push(vm, k);
+    Value v = val_obj(str_new(vm, (const char *)body, (int)blen));
+    vm_push(vm, v);
+    map_set(vm, (Map *)resp.o, k, v);
+    (void)vm_pop(vm);
+    (void)vm_pop(vm);
+  }
+  free(body);
+  {
+    Value k = val_obj(str_new(vm, "headers", 7));
+    vm_push(vm, k);
+    Value hmap = val_obj(map_new(vm, 8));
+    vm_push(vm, hmap);
+    if (hdrs) {
+      const char *line = hdrs;
+      while (*line) {
+        const char *nl = strchr(line, '\n');
+        size_t L = nl ? (size_t)(nl - line) : strlen(line);
+        if (L && line[L - 1] == '\r') L--;
+        char *colon = L ? (char *)memchr(line, ':', L) : NULL;
+        if (colon && colon > line && (size_t)(colon - line) < 128) {
+          size_t kn = (size_t)(colon - line);
+          const char *vs = colon + 1;
+          size_t vl = L - kn - 1;
+          while (vl && (*vs == ' ' || *vs == '\t')) { vs++; vl--; }
+          while (vl && (vs[vl - 1] == ' ' || vs[vl - 1] == '\t')) vl--;
+          char kbuf[128];
+          for (size_t i = 0; i < kn; i++) {
+            char ch = line[i];
+            kbuf[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
+          }
+          Value hk = val_obj(str_new(vm, kbuf, (int)kn));
+          vm_push(vm, hk);
+          Value hv = val_obj(str_new(vm, vs, (int)vl));
+          vm_push(vm, hv);
+          map_set(vm, (Map *)hmap.o, hk, hv);
+          (void)vm_pop(vm);
+          (void)vm_pop(vm);
+        }
+        if (!nl) break;
+        line = nl + 1;
+      }
+    }
+    map_set(vm, (Map *)resp.o, k, hmap);
+    (void)vm_pop(vm);
+    (void)vm_pop(vm);
+  }
+  free(hdrs);
+  (void)vm_pop(vm);
+  return resp;
+}
+
 static const NativeEntry TABLE[] = {
   /* prelude */
   {"print", n_print, 1},
@@ -1129,6 +1392,12 @@ static const NativeEntry TABLE[] = {
   {"json_parse", n_json_parse, 1}, {"json_stringify", n_json_stringify, 1},
   {"json_stringify_pretty", n_json_stringify_pretty, 1},
   {"json_valid", n_json_valid, 1},
+  {"tcp_listen", n_tcp_listen, 3}, {"tcp_connect", n_tcp_connect, 3},
+  {"tcp_accept", n_tcp_accept, 2}, {"tcp_send", n_tcp_send, 2},
+  {"tcp_recv", n_tcp_recv, 3}, {"tcp_close", n_tcp_close, 1},
+  {"tcp_set_timeout", n_tcp_set_timeout, 2},
+  {"tcp_local_port", n_tcp_local_port, 1},
+  {"http_request", n_http_request, 5},
   /* math */
   {"sqrt", n_sqrt, 1}, {"sin", n_sin, 1}, {"cos", n_cos, 1}, {"tan", n_tan, 1},
   {"exp", n_exp, 1}, {"log", n_log, 1}, {"pow", n_pow, 2}, {"atan2", n_atan2, 2},

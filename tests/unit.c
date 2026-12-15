@@ -1,4 +1,5 @@
 /* POORIA unit tests: lexer, parser, sema, verifier, VM pieces. */
+#define _POSIX_C_SOURCE 200809L /* nanosleep in msleep() */
 #include "common.h"
 #include "source.h"
 #include "lexer.h"
@@ -10,6 +11,22 @@
 #include "fmt.h"
 #include "fs.h"
 #include "vm.h"
+#include "net.h"
+#include "http.h"
+#include <pthread.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+static void msleep(int ms) { Sleep(ms); }
+#else
+#include <time.h>
+static void msleep(int ms) {
+  struct timespec ts;
+  ts.tv_sec = ms / 1000;
+  ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+  nanosleep(&ts, NULL);
+}
+#endif
 
 static int failures = 0, checks = 0;
 
@@ -948,6 +965,119 @@ static void test_fs_io_safety(void) {
   fs_remove_file(b);
 }
 
+
+/* ---- networking: TCP loopback (echo over a pthread) + HTTP client ---- */
+
+static void *net_echo_thread(void *arg) {
+  char err[256];
+  int *out_port = (int *)arg;
+  int srv = por_tcp_listen("127.0.0.1", 0, 4, err, sizeof err);
+  if (srv < 0) return NULL;
+  *out_port = por_tcp_local_port(srv, err, sizeof err);
+  int c = por_tcp_accept(srv, 5000, err, sizeof err);
+  if (c >= 0) {
+    size_t n = 0;
+    char *b = por_tcp_recv(c, 1024, 5000, &n, err, sizeof err);
+    if (b) {
+      por_tcp_send(c, b, n, err, sizeof err);
+      free(b);
+    }
+    por_tcp_close(c, err, sizeof err);
+  }
+  por_tcp_close(srv, err, sizeof err);
+  return NULL;
+}
+
+static void test_net_tcp(void) {
+  pthread_t th;
+  int port = 0;
+  int ok = pthread_create(&th, NULL, net_echo_thread, &port);
+  CHECK(ok == 0, "pthread_create: %d", ok);
+  if (ok != 0) return;
+  for (int i = 0; i < 3000 && port == 0; i++) msleep(1);
+  CHECK(port > 0, "server port: %d", port);
+  char err[256];
+  err[0] = 0;
+  int c = por_tcp_connect("127.0.0.1", port, 3000, err, sizeof err);
+  CHECK(c >= 0, "connect: %s", err);
+  if (c >= 0) {
+    long sent = por_tcp_send(c, "ping", 4, err, sizeof err);
+    CHECK(sent == 4, "send returned %ld (%s)", sent, err);
+    size_t n = 0;
+    char *r = por_tcp_recv(c, 1024, 3000, &n, err, sizeof err);
+    CHECK(r != NULL && n == 4 && memcmp(r, "ping", 4) == 0,
+          "echo: n=%zu r=%.8s err=%s", n, r ? r : "(null)", err);
+    free(r);
+    /* server closed after the echo -> clean EOF, not an error */
+    char *eof = por_tcp_recv(c, 16, 3000, &n, err, sizeof err);
+    CHECK(eof != NULL && n == 0, "eof: ptr=%p n=%zu err=%s",
+          (void *)eof, n, err);
+    free(eof);
+    CHECK(por_tcp_close(c, err, sizeof err) == 0, "close: %s", err);
+  }
+  pthread_join(th, NULL);
+
+  /* refused: nothing listens on port 1 */
+  err[0] = 0;
+  int c2 = por_tcp_connect("127.0.0.1", 1, 1000, err, sizeof err);
+  CHECK(c2 < 0 && err[0] != 0, "refused connect should fail with a reason");
+
+  /* stale/foreign handle fails validation in the OS */
+  CHECK(por_tcp_send(99999, "x", 1, err, sizeof err) < 0,
+        "bad handle send must fail");
+  CHECK(por_tcp_recv(99999, 16, 100, &(size_t){0}, err, sizeof err) == NULL,
+        "bad handle recv must fail");
+
+  /* accept timeout is deterministic with no client */
+  int srv = por_tcp_listen("127.0.0.1", 0, 4, err, sizeof err);
+  CHECK(srv >= 0, "listen: %s", err);
+  if (srv >= 0) {
+    err[0] = 0;
+    int a = por_tcp_accept(srv, 200, err, sizeof err);
+    CHECK(a < 0 && strstr(err, "timed out") != NULL,
+          "accept timeout: rc=%d err=%s", a, err);
+    por_tcp_close(srv, err, sizeof err);
+  }
+}
+
+static void test_http_client(void) {
+  char err[512];
+  int st = 0;
+  char *hd = NULL;
+  uint8_t *body = NULL;
+  size_t blen = 0;
+
+  /* unsupported scheme must fail loudly, never be read as a path */
+  int rc = http_request_mem("GET", "ftp://example.com/x", NULL, 0, NULL, 0,
+                            NULL, &st, &hd, &body, &blen, err, sizeof err);
+  CHECK(rc != 0 && strstr(err, "unsupported") != NULL,
+        "scheme reject: rc=%d err=%s", rc, err);
+  free(hd); hd = NULL; free(body); body = NULL;
+
+  /* plain local path (mock-registry style target) */
+  const char *path = "tests/.http-test-body";
+  CHECK(fs_write_file_atomic(path, "hello-http", 10, NULL) == 0,
+        "write fixture");
+  rc = http_request_mem("GET", path, NULL, 0, NULL, 0, NULL, &st, &hd, &body,
+                        &blen, err, sizeof err);
+  CHECK(rc == 0, "local fetch: %s", err);
+  CHECK(st == 200, "status: %d", st);
+  CHECK(body && blen == 10 && memcmp(body, "hello-http", 10) == 0,
+        "body: len=%zu", blen);
+  CHECK(hd != NULL && hd[0] == 0, "local headers should be empty");
+  free(hd); hd = NULL; free(body); body = NULL;
+
+  /* file:// URL of the same target */
+  char url[128];
+  snprintf(url, sizeof url, "file://%s", path);
+  rc = http_request_mem("GET", url, NULL, 0, NULL, 0, NULL, &st, &hd, &body,
+                        &blen, err, sizeof err);
+  CHECK(rc == 0 && st == 200 && body && blen == 10,
+        "file url: rc=%d st=%d len=%zu (%s)", rc, st, blen, err);
+  free(hd); free(body);
+  fs_remove_file(path);
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -966,6 +1096,8 @@ int main(void) {
   test_sema_closures();
   test_type_compat();
   test_fs_io_safety();
+  test_net_tcp();
+  test_http_client();
   printf("unit: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

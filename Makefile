@@ -14,6 +14,7 @@ IS_WINDOWS := $(filter Windows_NT,$(OS))
 ifneq (,$(IS_WINDOWS)$(findstring _NT,$(shell uname -s 2>/dev/null)))
 EXEEXT  := .exe
 LDFLAGS += -Wl,--stack,33554432
+LDFLAGS += -lws2_32
 endif
 CFLAGS  ?= -std=c11 -Wall -Wextra -O2 -g
 CFLAGS  += -Isrc
@@ -23,7 +24,7 @@ CORE_SRC = src/common.c src/source.c src/lexer.c src/type.c src/parser.c \
            src/sema.c src/codegen.c src/lower.c src/bc.c \
            src/format.c src/verify.c src/value.c src/gc.c src/vm.c \
            src/natives.c src/stdlib_gen.c src/compile.c src/disasm.c \
-           src/cmd_test.c src/fmt.c
+           src/cmd_test.c src/fmt.c src/net.c
 
 CLI_SRC  = src/cli.c src/repl.c
 
@@ -47,7 +48,7 @@ por: $(CORE_SRC) $(CLI_SRC) $(PKG_SRC) $(HDRS) src/stdlib_gen.c
 	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(CLI_SRC) $(PKG_SRC) $(LDFLAGS)
 
 tests/unit: $(CORE_SRC) $(PKG_SRC) tests/unit.c $(HDRS) src/stdlib_gen.c
-	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/unit.c $(LDFLAGS)
+	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/unit.c $(LDFLAGS) -lpthread
 
 tests/pkg: $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(HDRS) src/stdlib_gen.c
 	$(CC) $(CFLAGS) -o $@ $(CORE_SRC) $(PKG_SRC) tests/pkg.c $(LDFLAGS)

@@ -100,23 +100,23 @@ const char *http_local_path(const char *url) {
   return url;
 }
 
-/* Run curl with an argv vector (never a shell). Captures stderr into err. */
-static int run_curl(char *const argv[], const HttpOpts *opts,
+/* Run curl with an argv vector (never a shell). Captures stderr into err.
+ * fail_http: pass --fail (registry downloads: 4xx/5xx is an error).
+ * Requestors pass 0 so 4xx/5xx responses reach the caller with status. */
+static int run_curl(char *const argv[], const HttpOpts *opts, int fail_http,
                     char *err, size_t errsz) {
   int timeout = http_timeout(opts);
   char tbuf[16];
   snprintf(tbuf, sizeof tbuf, "%d", timeout);
-  /* final args assembled here: prog --fail --silent --show-error --location
-   * --max-time T --connect-timeout C --max-filesize M -o OUT -- URL */
   char maxbuf[24];
   snprintf(maxbuf, sizeof maxbuf, "%ld", http_max(opts));
 
   /* assemble the curl argv once; both platforms spawn it directly
    * (never through a shell) */
-  char *cargv[24];
+  char *cargv[64];
   int c = 0;
   cargv[c++] = (char *)"curl";
-  cargv[c++] = (char *)"--fail";
+  if (fail_http) cargv[c++] = (char *)"--fail";
   cargv[c++] = (char *)"--silent";
   cargv[c++] = (char *)"--show-error";
   cargv[c++] = (char *)"--location";
@@ -126,7 +126,13 @@ static int run_curl(char *const argv[], const HttpOpts *opts,
   cargv[c++] = tbuf;
   cargv[c++] = (char *)"--max-filesize";
   cargv[c++] = maxbuf;
-  for (int k = 0; argv[k]; k++) cargv[c++] = argv[k];
+  for (int k = 0; argv[k]; k++) {
+    if (c >= 62) {
+      if (err && errsz) snprintf(err, errsz, "too many curl arguments");
+      return -1;
+    }
+    cargv[c++] = argv[k];
+  }
   cargv[c] = NULL;
 
 #ifdef _WIN32
@@ -208,6 +214,16 @@ int http_fetch(const char *url, const char *dest_path,
   }
   long maxb = http_max(opts);
 
+  /* Only http(s)/file (or a plain path) are fetchable; anything else
+   * with a scheme prefix must fail loudly, never be read as a path. */
+  if (strstr(url, "://") != NULL && strncmp(url, "http://", 7) != 0 &&
+      strncmp(url, "https://", 8) != 0 && strncmp(url, "file://", 7) != 0) {
+    if (err && errsz)
+      snprintf(err, errsz, "unsupported URL scheme in '%.60s' "
+                           "(allowed: http://, https://, file://)", url);
+    return -1;
+  }
+
   char *parent = fs_dirname(dest_path);
   if (fs_mkdir_p(parent) != 0) {
     if (err && errsz) snprintf(err, errsz, "cannot create '%s'", parent);
@@ -237,7 +253,7 @@ int http_fetch(const char *url, const char *dest_path,
     cargv[2] = (char *)"--";
     cargv[3] = (char *)url;
     cargv[4] = NULL;
-    rc = run_curl(cargv, opts, err, errsz);
+    rc = run_curl(cargv, opts, 1, err, errsz);
     if (rc == 0) {
       long sz = fs_file_size(tmp);
       if (sz < 0 || sz > maxb) {
@@ -314,4 +330,216 @@ int http_fetch_mem(const char *url, uint8_t **out, size_t *out_len,
   *out = (uint8_t *)data;
   if (out_len) *out_len = len;
   return 0;
+}
+
+/* ---- general HTTP request (Net/HTTP modules, spec 12.9) --------------- */
+
+static char *mk_req_tmp(const char *tag) {
+  const char *dir = getenv("TMPDIR");
+#ifdef _WIN32
+  if (!dir || !*dir) dir = getenv("TEMP");
+  if (!dir || !*dir) dir = getenv("TMP");
+#endif
+  if (!dir || !*dir) dir = ".";
+  size_t n = strlen(dir) + 64;
+  char *p = por_alloc(n);
+  snprintf(p, n, "%s/pooria-%s-%d-XXXXXX", dir, tag, (int)por_getpid());
+  int fd = mkstemp(p);
+  if (fd < 0) {
+    free(p);
+    return NULL;
+  }
+  close(fd);
+  return p;
+}
+
+/* Split the final response's header block: status code + raw headers. */
+static int split_final_headers(const char *hdrs, int *status, char **rest) {
+  const char *last = NULL;
+  const char *p = hdrs;
+  while ((p = strstr(p, "HTTP/")) != NULL) {
+    if (p == hdrs || p[-1] == '\n') last = p;
+    p += 5;
+  }
+  if (!last) return -1;
+  const char *sp = strchr(last, ' ');
+  if (!sp) return -1;
+  *status = atoi(sp + 1);
+  const char *nl = strchr(last, '\n');
+  *rest = por_strdup(nl ? nl + 1 : "");
+  return 0;
+}
+
+int http_request_mem(const char *method, const char *url,
+                     const char *const *headers, int nheaders,
+                     const char *body, size_t body_len,
+                     const HttpOpts *opts,
+                     int *out_status, char **out_hdrs,
+                     uint8_t **out, size_t *out_len,
+                     char *err, size_t errsz) {
+  if (err && errsz) err[0] = 0;
+  if (out_status) *out_status = 0;
+  if (out_hdrs) *out_hdrs = NULL;
+  if (out) *out = NULL;
+  if (out_len) *out_len = 0;
+  if (!url || !*url) {
+    if (err && errsz) snprintf(err, errsz, "empty URL");
+    return -1;
+  }
+  if (strstr(url, "://") != NULL && strncmp(url, "http://", 7) != 0 &&
+      strncmp(url, "https://", 8) != 0 && strncmp(url, "file://", 7) != 0) {
+    if (err && errsz)
+      snprintf(err, errsz,
+               "unsupported URL scheme in '%.60s' "
+               "(allowed: http://, https://, file://)",
+               url);
+    return -1;
+  }
+  long maxb = http_max(opts);
+
+  /* local target: read directly, report a synthetic 200 */
+  if (http_is_local(url)) {
+    char *rerr = NULL;
+    size_t blen = 0;
+    char *data = fs_read_file_max(http_local_path(url), (size_t)maxb,
+                                  &blen, &rerr);
+    if (!data) {
+      if (err && errsz)
+        snprintf(err, errsz, "cannot read '%.60s'%s%s",
+                 http_local_path(url), rerr ? ": " : "", rerr ? rerr : "");
+      free(rerr);
+      return -1;
+    }
+    free(rerr);
+    if (out_status) *out_status = 200;
+    if (out_hdrs) *out_hdrs = por_strdup("");
+    *out = (uint8_t *)data;
+    if (out_len) *out_len = blen;
+    return 0;
+  }
+
+  if (!http_curl_available()) {
+    if (err && errsz)
+      snprintf(err, errsz,
+               "http(s) requires curl in PATH (or use a file:// URL)");
+    return -1;
+  }
+
+  char *hdr_tmp = mk_req_tmp("http-h");
+  char *body_tmp = NULL;
+  char *data_tmp = NULL;
+  char *atpath = NULL;
+  char **hdrargs = NULL;
+  if (!hdr_tmp) {
+    if (err && errsz) snprintf(err, errsz, "cannot create temp file");
+    return -1;
+  }
+  if (body && body_len > 0) {
+    char *werr = NULL;
+    body_tmp = mk_req_tmp("http-b");
+    if (!body_tmp || fs_write_file_atomic(body_tmp, body, body_len, &werr) != 0) {
+      if (err && errsz)
+        snprintf(err, errsz, "cannot write request body%s%s",
+                 werr ? ": " : "", werr ? werr : "");
+      free(werr);
+      free(hdr_tmp);
+      free(body_tmp);
+      return -1;
+    }
+    free(werr);
+  }
+  data_tmp = mk_req_tmp("http-r");
+  if (!data_tmp) {
+    if (err && errsz) snprintf(err, errsz, "cannot create temp file");
+    free(hdr_tmp);
+    free(body_tmp);
+    return -1;
+  }
+
+  char *av[64];
+  int c = 0;
+  if (method && *method && strcmp(method, "GET") != 0) {
+    av[c++] = (char *)"-X";
+    av[c++] = (char *)method;
+  }
+  if (nheaders > 0) {
+    hdrargs = por_alloc((size_t)nheaders * sizeof(char *));
+    for (int i = 0; i < nheaders; i++) hdrargs[i] = NULL;
+    for (int i = 0; i < nheaders && c < 50; i++) {
+      if (!headers[2 * i] || !headers[2 * i + 1]) continue;
+      size_t pn = strlen(headers[2 * i]) + strlen(headers[2 * i + 1]) + 4;
+      char *pair = por_alloc(pn);
+      snprintf(pair, pn, "%s: %s", headers[2 * i], headers[2 * i + 1]);
+      hdrargs[i] = pair;
+      av[c++] = (char *)"-H";
+      av[c++] = pair;
+    }
+  }
+  if (body_tmp) {
+    atpath = por_alloc(strlen(body_tmp) + 2);
+    atpath[0] = '@';
+    strcpy(atpath + 1, body_tmp);
+    av[c++] = (char *)"--data-binary";
+    av[c++] = atpath;
+  }
+  av[c++] = (char *)"-D";
+  av[c++] = hdr_tmp;
+  av[c++] = (char *)"-o";
+  av[c++] = data_tmp;
+  av[c++] = (char *)"--";
+  av[c++] = (char *)url;
+  av[c] = NULL;
+
+  int rc = run_curl(av, opts, 0, err, errsz);
+
+  if (hdrargs) {
+    for (int i = 0; i < nheaders; i++) free(hdrargs[i]);
+    free(hdrargs);
+  }
+
+  if (rc == 0) {
+    long sz = fs_file_size(data_tmp);
+    if (sz < 0 || sz > maxb) {
+      if (err && errsz)
+        snprintf(err, errsz, "response exceeds size limit (%ld bytes, max %ld)",
+                 sz, maxb);
+      rc = -1;
+    }
+  }
+
+  if (rc == 0) {
+    size_t hlen = 0;
+    char *hd = fs_read_file(hdr_tmp, &hlen);
+    int status = 0;
+    char *rest = NULL;
+    if (!hd || split_final_headers(hd, &status, &rest) != 0) {
+      if (err && errsz) snprintf(err, errsz, "malformed response headers");
+      free(hd);
+      rc = -1;
+    } else {
+      size_t blen = 0;
+      char *bod = fs_read_file(data_tmp, &blen);
+      if (!bod) {
+        if (err && errsz) snprintf(err, errsz, "cannot read response body");
+        free(rest);
+        rc = -1;
+      } else {
+        if (out_status) *out_status = status;
+        if (out_hdrs) *out_hdrs = rest;
+        else free(rest);
+        *out = (uint8_t *)bod;
+        if (out_len) *out_len = blen;
+      }
+      free(hd);
+    }
+  }
+
+  fs_remove_file(hdr_tmp);
+  fs_remove_file(data_tmp);
+  if (body_tmp) fs_remove_file(body_tmp);
+  free(hdr_tmp);
+  free(data_tmp);
+  free(body_tmp);
+  free(atpath);
+  return rc;
 }
