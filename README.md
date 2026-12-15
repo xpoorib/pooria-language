@@ -57,7 +57,7 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 
 | Component | Status |
 |---|---|
-| Spec (`spec/POORIA.md`) | ✅ normative v0.1 with full grammar |
+| Spec (`docs/language-spec.md`) | ✅ normative v0.1 with full grammar (EBNF §11) + compatibility policy §13 |
 | Source reader, lexer, tokens | ✅ |
 | Recursive-descent parser → AST | ✅ |
 | Symbol table, scope resolver, type checker | ✅ static types, records, closures |
@@ -105,7 +105,8 @@ conflicts and validation.
 ## Project layout
 
 ```
-spec/POORIA.md    normative language specification (grammar in §3, §8)
+docs/language-spec.md  normative language specification (EBNF grammar in §11)
+spec/POORIA.md    pointer stub — the spec moved to docs/language-spec.md
 src/              compiler + runtime (C11, no dependencies beyond libc/libm)
   source lexer parser sema        front end
   ir lower codegen bc verify      middle end (bytecode)
@@ -124,8 +125,8 @@ docs/             architecture notes, roadmap
 
 ## Documentation
 
-- **[spec/POORIA.md](spec/POORIA.md)** — the language: grammar, types,
-  semantics, stdlib surface, bytecode overview.
+- **[docs/language-spec.md](docs/language-spec.md)** — the language:
+  grammar, types, semantics, stdlib surface, compatibility policy.
 - **[docs/architecture.md](docs/architecture.md)** — how the compiler and VM
   are put together.
 - **[docs/package-manager.md](docs/package-manager.md)** — commands, layout,
