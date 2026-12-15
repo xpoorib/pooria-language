@@ -7,6 +7,7 @@
 #include "compile.h"
 #include "bc.h"
 #include "value.h"
+#include "fmt.h"
 #include "vm.h"
 
 static int failures = 0, checks = 0;
@@ -246,6 +247,71 @@ static int sema_run(const char *src, DiagList *errs, Node **out_prog, Arena *a) 
   return sema_analyze(&env, prog, &mod, ".", POR_N_PRELUDE);
 }
 
+/* ---- por fmt: idempotency, comment preservation, error handling ------- */
+static void test_fmt(void) {
+  static const char *ok_cases[] = {
+    "let x be 1.",
+    "let x be 1 + 2 * 3.",
+    "let x be (1 + 2) * 3.",
+    "if 1 < 2 then\n  print(\"a\").\nelse\n  print(\"b\").\nend",
+    "for i from 1 to 10 by 2 do\n  print(to_text(i)).\nend",
+    "while false do\n  break.\nend",
+    "function f(a as Int) as Int\n  return a.\nend",
+    "let m as Map[Text, Int] be {\"a\": 1}.",
+    "let p be Point { x: 1, y: 2 }.",
+    "attempt\n  raise \"x\".\nrescue e as Error\n  print(e.message).\nend",
+    "let f be function() as Void\n  print(\"hi\").\nend.",
+    "use Strings.\nprint(Strings.upper(\"a\")).",
+    "fix n be 3.",
+    "set n to n + 1.",
+    "let x be 0.1 + 0.2.",
+    "let s be \"line\\nquote\\\"here\".",
+    "# just a comment\nlet x be 1.  # trailing",
+    "",
+  };
+  for (size_t i = 0; i < sizeof ok_cases / sizeof *ok_cases; i++) {
+    DiagList d;
+    diags_init(&d);
+    char *f1 = por_fmt(ok_cases[i], strlen(ok_cases[i]), "<t>", &d);
+    CHECK(f1 != NULL, "fmt case %zu failed to format (diags=%d)",
+          i, d.len);
+    if (f1) {
+      diags_free(&d);
+      diags_init(&d);
+      char *f2 = por_fmt(f1, strlen(f1), "<t>", &d);
+      CHECK(f2 != NULL && strcmp(f1, f2) == 0,
+            "fmt case %zu not idempotent\n  first: %s\n  second: %s",
+            i, f1, f2 ? f2 : "(null)");
+      free(f1);
+      free(f2);
+    }
+    diags_free(&d);
+  }
+  /* comments survive formatting */
+  {
+    const char *src = "# top\nlet x be 1.  # side\n";
+    DiagList d;
+    diags_init(&d);
+    char *f = por_fmt(src, strlen(src), "<t>", &d);
+    diags_free(&d);
+    CHECK(f && strstr(f, "# top") && strstr(f, "# side"),
+          "fmt lost a comment: %s", f ? f : "(null)");
+    free(f);
+  }
+  /* syntax errors: refuse with NULL and report diagnostics */
+  {
+    const char *src = "let x be .";
+    DiagList d;
+    diags_init(&d);
+    char *f = por_fmt(src, strlen(src), "<bad>", &d);
+    CHECK(f == NULL && d.len > 0,
+          "fmt should refuse syntax errors (out=%s, diags=%d)",
+          f ? "non-null" : "null", d.len);
+    free(f);
+    diags_free(&d);
+  }
+}
+
 static void test_sema_ok(void) {
   const char *cases[] = {
     "let x be 1.\nset x to x + 2.\n",
@@ -267,6 +333,8 @@ static void test_sema_ok(void) {
     "function odd(n as Int) as Bool\n if n == 0 then return false. end\n"
     " return even(n - 1).\nend\n"
     "let r be even(4).\n",
+    /* prelude assert (spec 7.1) */
+    "assert(true, \"fine\").\n",
     /* T-1: literal element join (spec 5.2) */
     "let l as List[Num] be [1, 2.5].\n",
     "let l as List[Int] be [].\n",
@@ -295,6 +363,9 @@ static void test_sema_errors(void) {
     {"let x be 1.\nx = 2.\n", 0, NULL},              /* parser error on '=' */
     {"let x be 1 + true.\n", 0, "requires two Int"},
     {"let a as Any be 1.\nlet x be a + \"s\".\n", 0, "requires two Int"},
+    /* prelude assert: strict parameter types */
+    {"assert(1, \"x\").\n", 0, "expected Bool"},
+    {"assert(true, 42).\n", 0, "expected Text"},
     /* T-1: mixed Int/Num literal no longer fits List[Int]/Map[..,Int] */
     {"let l as List[Int] be [1, 2.5].\n", 0, "cannot assign"},
     {"let m as Map[Text, Int] be { \"a\": 1, \"b\": 2.5 }.\n", 0, "cannot assign"},
@@ -819,7 +890,7 @@ int main(void) {
   test_pbc_negative();
   test_runtime_hardening();
   test_repl_session_bounded();
-  test_sema_ok();
+  test_sema_ok();  test_fmt();
   test_sema_errors();
   test_sema_closures();
   test_type_compat();

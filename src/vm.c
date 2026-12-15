@@ -936,7 +936,7 @@ static int run(VM *vm) {
         }
       }
       if (!handled) {
-        print_trace(vm, stderr);
+        if (!vm->no_trace) print_trace(vm, stderr);
         return -1;
       }
     }
@@ -945,10 +945,11 @@ static int run(VM *vm) {
 
 /* ================= construction ======================================== */
 
-/* Fill the 7 prelude slots of a module with native values. */
+/* Fill the POR_N_PRELUDE prelude slots of a module with native values. */
 static int fill_prelude(VM *vm, ModuleObj *m) {
-  static const char *names[7] = {
-    "print", "input", "len", "type_of", "to_text", "to_int", "to_num"
+  static const char *names[8] = {
+    "print", "input", "len", "type_of", "to_text", "to_int", "to_num",
+    "assert"
   };
   for (int i = 0; i < POR_N_PRELUDE; i++) {
     const NativeEntry *ne = native_find(names[i]);
@@ -1061,7 +1062,7 @@ static int run_init(VM *vm, int module_idx, int proto_idx, char **err) {
   push(vm, val_obj((Obj *)cl));
   setup_frame(vm, vm->top - 1, cl);
   if (vm->has_error) {
-    print_trace(vm, stderr);
+    if (!vm->no_trace) print_trace(vm, stderr);
     *err = vm_value_string(vm, vm->error_val);
     return -1;
   }

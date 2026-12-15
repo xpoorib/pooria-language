@@ -51,7 +51,9 @@ objects, message/kind strings, raise paths).
 | stdlib (Math/Strings/Collections/IO/Files/Time) | **tested** | spec §12 tests; `lib/*.por` |
 | package manager | **mostly complete** | manifest/semver/lockfile/SHA-256/offline/local+remote registries; 149+69 tests; remote-registry policy = approval-gated |
 | `por` CLI: run/check/build/dis/repl/version/help/pkg | **tested** | integration + package suites |
-| `por fmt/lint/test/doc/clean/lsp/dbg` | **stub (honest)** | exit 2 + ROADMAP pointer; **not functional** — real work = Phase 5 (DX) |
+| `por test` | **tested** | recursive `*_test.por` discovery, per-file pass/fail with stage + timing, `--json`, `--verbose`; exit 0/1/2; integration suite |
+| `por fmt` | **tested** | AST printer, `#`-comments preserved, idempotent (`--check` = exit 1), syntax errors refuse (exit 2, file untouched); unit + integration suites |
+| `por lint/doc/clean/lsp/dbg` | **stub (honest)** | exit 2 + ROADMAP pointer; **not functional** |
 | VS Code extension | **tested** | own TS server, 89 tests, CI job |
 | standalone `por lsp` | **missing** | must not fork a second LS implementation (§10) |
 | debugger / DAP | **missing** | no claims until it works on real programs |
@@ -66,7 +68,9 @@ objects, message/kind strings, raise paths).
 - `zip_extract` end-to-end extraction is not fuzzed (filesystem writes
   during runs) — read-only parsing and `zip_path_safe` are fuzzed;
   extraction is covered by package tests. Explicitly incomplete.
-- Formatter/linter/`por test` are stubs; claims stop at exit code 2.
+- Linter/`por lint`, `por doc`, `por clean`, `por lsp` and `por dbg` are
+  stubs; claims stop at exit code 2. (`por fmt` and `por test` are real
+  and tested — see the CLI table above.)
 - No coverage measurement exists; none is claimed.
 - Pre-existing GCC -O1 false-positive warnings on nonnull-by-convention
   error helpers (zero warnings at the -O2 used by CI).

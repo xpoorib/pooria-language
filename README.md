@@ -37,6 +37,8 @@ por run   <file.por>    # compile and execute
 por run   <file.pbc>    # execute verified bytecode
 por build <file.por>    # compile to a .pbc file (verifies on load)
 por check <file.por>    # parse + analyze + verify, don't run
+por test  [paths...]    # run *_test.por programs (see --help)
+por fmt   [--check] <p> # format source in place; comments preserved
 por dis   <file>        # disassemble .por or .pbc
 por repl                 # REPL
 por version

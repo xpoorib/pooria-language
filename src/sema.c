@@ -135,18 +135,20 @@ FuncInfo *funcinfo_new(Arena *a) {
 typedef struct {
   const char *name;
   const char *p0;         /* param type text (or NULL for none) */
+  const char *p1;         /* second param type text (or NULL) */
   int nparams;
   const char *ret;
 } PreludeEnt;
 
 static const PreludeEnt PRELUDE[] = {
-  {"print",    "Any",  1, "Void"},
-  {"input",    "Text", 1, "Text"},
-  {"len",      "Any",  1, "Int"},
-  {"type_of",  "Any",  1, "Text"},
-  {"to_text",  "Any",  1, "Text"},
-  {"to_int",   "Text", 1, "Int"},
-  {"to_num",   "Text", 1, "Num"},
+  {"print", "Any", NULL, 1, "Void"},
+  {"input", "Text", NULL, 1, "Text"},
+  {"len", "Any", NULL, 1, "Int"},
+  {"type_of", "Any", NULL, 1, "Text"},
+  {"to_text", "Any", NULL, 1, "Text"},
+  {"to_int", "Text", NULL, 1, "Int"},
+  {"to_num", "Text", NULL, 1, "Num"},
+  {"assert", "Bool", "Text", 2, "Void"},
 };
 
 int prelude_slot(const char *name) {
@@ -176,6 +178,7 @@ static FuncSig *prelude_sig(Sema *s, int idx) {
   sig->nparams = e->nparams;
   sig->ptypes = arena_alloc(a, sizeof(Type *) * (size_t)e->nparams);
   sig->ptypes[0] = named_type_str(a, e->p0);
+  if (e->nparams > 1) sig->ptypes[1] = named_type_str(a, e->p1);
   sig->ret = named_type_str(a, e->ret);
   return sig;
 }

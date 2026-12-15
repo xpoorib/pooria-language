@@ -12,7 +12,8 @@
 #include "ast.h"
 
 /* Prelude global slots (fixed in every module, see POR_N_PRELUDE):
- *   0 print  1 input  2 len  3 type_of  4 to_text  5 to_int  6 to_num */
+ *   0 print  1 input  2 len  3 type_of  4 to_text  5 to_int  6 to_num
+ *   7 assert */
 
 int prelude_slot(const char *name); /* -1 if not a prelude name */
 

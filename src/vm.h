@@ -37,6 +37,7 @@ struct VM {
   Obj *objects;
   size_t bytes_alloc, next_gc;
   int gc_stress; /* POR_GC_STRESS: collect on every allocation */
+  int no_trace;  /* suppress the uncaught-error stderr trace (por test) */
   /* temporary GC roots for native/VM code that holds a fresh object in a
    * C variable across another allocation (see gc.c mark_roots) */
   Value tmp_roots[8];
