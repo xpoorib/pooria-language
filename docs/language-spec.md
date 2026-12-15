@@ -353,10 +353,13 @@ additionally coerce a mixed `Int`/`Num` pair that arrives through `Any`.
 * Unary `-`: `Int` or `Num`.
 * Indexing `e[i]`: `e` is `List[T]` (`i` is `Int`, result `T`),
   `Map[K,V]` (`i` accepts `K`, result `V` — a missing key raises `fault`),
-  or `Text` (`i` is `Int`, result `Text`: the `i`-th **code point** as a
+  `Text` (`i` is `Int`, result `Text`: the `i`-th **code point** as a
   1-character `Text`; indices are code-point positions, not byte offsets,
-  and an out-of-range index raises `fault`). List out-of-range indexing
-  also raises `fault`.
+  and an out-of-range index raises `fault`), or `Any` (dynamic read:
+  result `Any`; the runtime raises `fault` when the value is not
+  indexable). List out-of-range indexing also raises `fault`.
+  Index-**assignment** through `Any` is a compile error — writes require
+  a concrete container type.
 * Member `e.f`: `e` is a record (field type), a module (member type), or
   `Error` (`.message`, `.kind` — both `Text`).
 
@@ -768,13 +771,46 @@ rather than raising. `read_lines` splits on `\n`.
 
 ### 12.7 Conversion
 
-`expect_int expect_num expect_text expect_bool` (`use Conversion.`) —
-explicit, checked conversions from `Any` into a concrete type. POORIA
-never flows `Any` into a concrete type implicitly (§5.3); these
-functions perform the conversion at runtime. Each returns the value
-when it has the required type (`expect_num` also accepts `Int` and
-widens it) and otherwise raises a catchable `fault` naming the actual
-type, e.g. `expected Int, got Text`.
+`expect_int expect_num expect_text expect_bool expect_list expect_map`
+(`use Conversion.`) — explicit, checked conversions from `Any` into a
+concrete type. POORIA never flows `Any` into a concrete type implicitly
+(§5.3); these functions perform the conversion at runtime. Each returns
+the value when it has the required type (`expect_num` also accepts `Int`
+and widens it; `expect_list` / `expect_map` return the *same* object,
+typed `List[Any]` / `Map[Any, Any]`, without copying) and otherwise
+raises a catchable `fault` naming the actual type, e.g.
+`expected Int, got Text`.
+
+---
+
+### 12.8 JSON
+
+`use JSON.` — parse and serialize JSON (the reader/writer is the same
+depth-limited, strict implementation that backs manifests and registry
+metadata; it is fuzz-tested).
+
+- `parse(text as Text) as Any` — JSON value → POORIA value: `null` →
+  `nil`, `true`/`false` → `Bool`, numbers → `Int` when integral within
+  ±9·10¹⁵ (else `Num`), strings → `Text` (UTF-8, `\uXXXX` and
+  surrogate pairs decoded), arrays → `List`, objects → `Map[Text, …]`
+  with insertion-deduplicated keys. Invalid input raises a catchable
+  `fault` with kind `"json"`; nesting deeper than 64 is rejected.
+- `stringify(value as Any) as Text` — POORIA value → JSON text:
+  `nil`/`Bool`/`Int`/`Num`/`Text`/`List`/`Map`/records (field names as
+  keys). Map keys are rendered as text (`Text` as-is; `Int`, `Bool`,
+  `Nil`, `Num` in their JSON spelling — parsing always yields `Text`
+  keys). Functions, errors, modules and iterators are not
+  representable, and structures nested deeper than 64 levels (which
+  includes cyclic lists) raise `fault` with kind `"json"`. Compact
+  output, no trailing newline.
+- `stringify_pretty(value as Any) as Text` — same, 2-space indented,
+  no trailing newline.
+- `valid(text as Text) as Bool` — `true` when `text` parses; never
+  faults on `Text` input.
+
+Dynamic access: a parsed value is `Any`; index it (`d["key"]` yields
+`Any`, §5.5) or narrow it with `Conversion.expect_map` / `expect_list` /
+`expect_int` … before use in typed positions.
 
 ---
 

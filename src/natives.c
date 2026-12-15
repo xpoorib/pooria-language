@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "portable.h"
+#include "json.h"
 
 /* ---- small helpers ---------------------------------------------------- */
 
@@ -884,6 +885,224 @@ static Value n_expect_text(VM *vm, Value *args, int argc) {
   return val_nil();
 }
 
+static Value n_expect_list(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (arg_is(args, argc, 0, OBJ_LIST)) return args[0];
+  vm_raise_msg(vm, "fault", "expected List, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+static Value n_expect_map(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (arg_is(args, argc, 0, OBJ_MAP)) return args[0];
+  vm_raise_msg(vm, "fault", "expected Map, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+/* ---- JSON module (spec 12.8) ------------------------------------------ */
+
+#define POR_JSON_MAX_DEPTH 64
+
+/* Json DOM -> POORIA value. Containers already created are rooted by the
+ * caller (vm_push); each child is rooted before it is inserted because
+ * insertion may allocate and trigger a collection. */
+static Value json_to_value(VM *vm, const Json *j, int depth) {
+  if (depth > POR_JSON_MAX_DEPTH) return val_nil(); /* parser caps at 64 */
+  switch (j->kind) {
+    case JSON_NULL:
+      return val_nil();
+    case JSON_BOOL:
+      return val_bool(j->u.b);
+    case JSON_NUM: {
+      double n = j->u.num;
+      if (n == (double)(long long)n && n >= -9.0e15 && n <= 9.0e15)
+        return val_int((long long)n); /* integral numbers are Int */
+      return val_num(n);
+    }
+    case JSON_STR: {
+      const char *t = j->u.str ? j->u.str : "";
+      return val_obj(str_new(vm, t, (int)strlen(t)));
+    }
+    case JSON_ARR: {
+      List *l = list_new(vm, j->u.arr.len);
+      vm_push(vm, val_obj(l));
+      for (int i = 0; i < j->u.arr.len; i++) {
+        Value v = json_to_value(vm, j->u.arr.items[i], depth + 1);
+        vm_push(vm, v);
+        list_push_value(vm, l, v);
+        vm_pop(vm);
+      }
+      vm_pop(vm);
+      return val_obj(l);
+    }
+    case JSON_OBJ: {
+      Map *m = map_new(vm, j->u.obj.len);
+      vm_push(vm, val_obj(m));
+      for (int i = 0; i < j->u.obj.len; i++) {
+        Value k = val_obj(
+            str_new(vm, j->u.obj.keys[i], (int)strlen(j->u.obj.keys[i])));
+        vm_push(vm, k);
+        Value v = json_to_value(vm, j->u.obj.vals[i], depth + 1);
+        vm_push(vm, v);
+        map_set(vm, m, k, v);
+        vm_pop(vm);
+        vm_pop(vm);
+      }
+      vm_pop(vm);
+      return val_obj(m);
+    }
+  }
+  return val_nil();
+}
+
+/* POORIA value -> Json DOM (plain malloc, no GC interaction). Returns
+ * NULL with *ok = 0 for values JSON cannot represent (functions, errors,
+ * modules, iterators) or when the depth limit is exceeded (cyclic or
+ * absurdly nested structures). */
+static Json *value_to_json(VM *vm, Value v, int depth, int *ok) {
+  if (depth > POR_JSON_MAX_DEPTH) {
+    *ok = 0;
+    return NULL;
+  }
+  switch (v.tag) {
+    case VAL_NIL: return json_new(JSON_NULL);
+    case VAL_BOOL: return json_bool(v.b);
+    case VAL_INT: return json_num((double)v.i);
+    case VAL_NUM: return json_num(v.n);
+    case VAL_OBJ: break;
+    default: *ok = 0; return NULL;
+  }
+  switch (v.o->kind) {
+    case OBJ_STR:
+      return json_str(((Str *)v.o)->bytes);
+    case OBJ_LIST: {
+      List *l = (List *)v.o;
+      Json *arr = json_arr();
+      for (int i = 0; i < l->len; i++) {
+        Json *e = value_to_json(vm, l->items[i], depth + 1, ok);
+        if (!*ok) { json_free(arr); return NULL; }
+        json_arr_push(arr, e);
+      }
+      return arr;
+    }
+    case OBJ_MAP: {
+      Map *m = (Map *)v.o;
+      Json *o = json_obj();
+      char kbuf[80];
+      for (int i = 0; i < m->cap; i++) {
+        if (m->state[i] != 1) continue;
+        Value kv = m->keys[i];
+        const char *k = NULL;
+        switch (kv.tag) {
+          case VAL_OBJ:
+            if (kv.o->kind == OBJ_STR) k = ((Str *)kv.o)->bytes;
+            break;
+          case VAL_INT:
+            snprintf(kbuf, sizeof kbuf, "%lld", (long long)kv.i);
+            k = kbuf;
+            break;
+          case VAL_BOOL: k = kv.b ? "true" : "false"; break;
+          case VAL_NIL: k = "null"; break;
+          case VAL_NUM:
+            if (kv.n == (double)(long long)kv.n &&
+                kv.n >= -9.0e15 && kv.n <= 9.0e15)
+              snprintf(kbuf, sizeof kbuf, "%lld", (long long)kv.n);
+            else
+              snprintf(kbuf, sizeof kbuf, "%.17g", kv.n);
+            k = kbuf;
+            break;
+          default: break;
+        }
+        if (!k) { json_free(o); *ok = 0; return NULL; }
+        Json *e = value_to_json(vm, m->vals[i], depth + 1, ok);
+        if (!*ok) { json_free(o); return NULL; }
+        json_obj_set(o, k, e);
+      }
+      return o;
+    }
+    case OBJ_REC: {
+      Rec *r = (Rec *)v.o;
+      RecordDef *rd = &vm->im->records[r->rec_idx];
+      Json *o = json_obj();
+      for (int i = 0; i < rd->nfields; i++) {
+        Json *e = value_to_json(vm, r->fields[i], depth + 1, ok);
+        if (!*ok) { json_free(o); return NULL; }
+        json_obj_set(o, rd->field_names[i], e);
+      }
+      return o;
+    }
+    default:
+      *ok = 0; return NULL; /* Func / Error / Module / Iterator / Native */
+  }
+}
+
+static Value n_json_parse(VM *vm, Value *args, int argc) {
+  if (!arg_is(args, argc, 0, OBJ_STR)) {
+    bad_arg(vm, "JSON.parse", 0, "Text");
+    return val_nil();
+  }
+  Str *s = (Str *)args[0].o;
+  char err[160];
+  Json *j = json_parse(s->bytes, (size_t)s->len, err, sizeof err);
+  if (!j) {
+    vm_raise_msg(vm, "json", "JSON.parse: %s", err);
+    return val_nil();
+  }
+  Value v = json_to_value(vm, j, 0);
+  json_free(j);
+  return v;
+}
+
+static Value json_stringify_impl(VM *vm, Value *args, int pretty) {
+  int ok = 1;
+  Json *j = value_to_json(vm, args[0], 0, &ok);
+  if (!ok || !j) {
+    vm_raise_msg(vm, "json",
+                 "JSON.stringify: value is not JSON-serializable "
+                 "(function/error/module, or nested deeper than %d)",
+                 POR_JSON_MAX_DEPTH);
+    return val_nil();
+  }
+  char *text = json_dump(j, pretty);
+  json_free(j);
+  if (!text) {
+    vm_raise_msg(vm, "json", "JSON.stringify: out of memory");
+    return val_nil();
+  }
+  if (pretty) { /* json_dump ends pretty output with a file-style newline */
+    size_t L = strlen(text);
+    if (L > 0 && text[L - 1] == '\n') text[L - 1] = 0;
+  }
+  Value out = val_obj(str_new(vm, text, (int)strlen(text)));
+  free(text);
+  return out;
+}
+
+static Value n_json_stringify(VM *vm, Value *args, int argc) {
+  (void)argc;
+  return json_stringify_impl(vm, args, 0);
+}
+
+static Value n_json_stringify_pretty(VM *vm, Value *args, int argc) {
+  (void)argc;
+  return json_stringify_impl(vm, args, 1);
+}
+
+static Value n_json_valid(VM *vm, Value *args, int argc) {
+  if (!arg_is(args, argc, 0, OBJ_STR)) {
+    bad_arg(vm, "JSON.valid", 0, "Text");
+    return val_nil();
+  }
+  Str *s = (Str *)args[0].o;
+  char err[160];
+  Json *j = json_parse(s->bytes, (size_t)s->len, err, sizeof err);
+  if (!j) return val_bool(0);
+  json_free(j);
+  return val_bool(1);
+}
+
 static Value n_expect_bool(VM *vm, Value *args, int argc) {
   (void)argc;
   if (args[0].tag == VAL_BOOL) return args[0];
@@ -905,6 +1124,11 @@ static const NativeEntry TABLE[] = {
   /* conversion (spec 12.7) */
   {"expect_int", n_expect_int, 1}, {"expect_num", n_expect_num, 1},
   {"expect_text", n_expect_text, 1}, {"expect_bool", n_expect_bool, 1},
+  {"expect_list", n_expect_list, 1}, {"expect_map", n_expect_map, 1},
+  /* json (spec 12.8) */
+  {"json_parse", n_json_parse, 1}, {"json_stringify", n_json_stringify, 1},
+  {"json_stringify_pretty", n_json_stringify_pretty, 1},
+  {"json_valid", n_json_valid, 1},
   /* math */
   {"sqrt", n_sqrt, 1}, {"sin", n_sin, 1}, {"cos", n_cos, 1}, {"tan", n_tan, 1},
   {"exp", n_exp, 1}, {"log", n_log, 1}, {"pow", n_pow, 2}, {"atan2", n_atan2, 2},

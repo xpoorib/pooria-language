@@ -327,6 +327,7 @@ static void test_sema_ok(void) {
     "attempt\n raise \"boom\".\nrescue e as Error\n let m be e.message.\nend\n",
     "let f be function(n as Int) as Int\n return n + 1.\nend.\nlet g be f(1).\n",
     "function fact(n as Int) as Int\n if n <= 1 then return 1.\n end\n return n * fact(n - 1).\nend\n",
+    "let d as Any be {\"k\": 1}.\nlet v be d[\"k\"].\n", /* Any read OK */
     "let x as Num be 3.\n",             /* Int -> Num widening */
     /* top-level function signatures are hoisted: mutual recursion */
     "function even(n as Int) as Bool\n if n == 0 then return true. end\n"
@@ -400,6 +401,8 @@ static void test_sema_errors(void) {
     {"let m as Map[Num, Text] be { 1.0: \"x\" }.\n", 0, "map keys"},
     {"function f() as Text\n let a as Any be \"x\".\n return a.\nend\n", 0,
      "cannot assign Any to Text"},
+    {"let d as Any be {\"k\": 1}.\nset d[\"k\"] to 2.\n", 0,
+     "cannot be indexed"},
     {"let x as Int be nil.\n", 0, "cannot assign Nil to Int"},
     {"let x as List[Any] be nil.\n", 0, "cannot assign Nil to List[Any]"},
     {"attempt\n let x be 1.\nrescue\n let y be 2.\nend\n", 1, NULL},

@@ -700,5 +700,60 @@ check "pbc-empty-dis" 1 "(ignore)" $POR dis "$PB/empty.pbc"
 dd if=/dev/zero of="$PB/big.pbc" bs=1 count=0 seek=$((257 * 1024 * 1024)) 2>/dev/null
 check "pbc-oversized" 1 "(ignore)" $POR run "$PB/big.pbc"
 
+# --- JSON module (spec 12.8) ---------------------------------------------
+cat > "$TMP/json1.por" <<'EOF'
+use JSON.
+print(JSON.stringify([1, 2, 3])).
+print(JSON.stringify("a\"b")).
+print(JSON.stringify(JSON.parse("[1, null, \"two\"]"))).
+print(JSON.stringify(JSON.parse("\"\\u00e9\""))).
+print(JSON.stringify_pretty([1])).
+EOF
+check "json-core" 0 "$(printf '[1,2,3]\n"a\\"b"\n[1,null,"two"]\n"\xc3\xa9"\n[\n  1\n]')" $POR run "$TMP/json1.por"
+
+cat > "$TMP/json2.por" <<'EOF'
+use JSON.
+use Conversion.
+let d as Any be JSON.parse("{\"n\": 42, \"f\": 2.5, \"s\": \"hi\"}").
+print(to_text(d["n"])).
+print(to_text(d["f"])).
+print(d["s"]).
+print(to_text(type_of(d["s"]))).
+let m be Conversion.expect_map(JSON.parse("{\"k\": 7}")).
+print(to_text(Conversion.expect_int(m["k"]))).
+print(to_text(JSON.valid("{1: 2 }"))).
+print(to_text(JSON.valid("[1, 2]"))).
+EOF
+check "json-dynamic" 0 "$(printf '42\n2.5\nhi\nText\n7\nfalse\ntrue')" $POR run "$TMP/json2.por"
+
+cat > "$TMP/json3.por" <<'EOF'
+use JSON.
+use Collections.
+attempt
+  let bad be JSON.parse("{\"x\"").
+  print("no fault").
+rescue e as Error
+  print("caught " + e.kind).
+end
+attempt
+  let f be function(x as Int) as Int
+    return x.
+  end.
+  let bad2 be JSON.stringify(f).
+  print("no fault2").
+rescue e2 as Error
+  print("caught " + e2.kind).
+end
+let cyc be [].
+Collections.push(cyc, cyc).
+attempt
+  let s be JSON.stringify(cyc).
+  print("no fault3").
+rescue e3 as Error
+  print("caught " + e3.kind).
+end
+EOF
+check "json-errors" 0 "$(printf 'caught json\ncaught json\ncaught json')" $POR run "$TMP/json3.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
