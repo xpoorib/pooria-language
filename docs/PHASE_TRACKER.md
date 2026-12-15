@@ -287,3 +287,27 @@ CI 7/7 (run 49503495775) · `make` 0 warnings.
   Phase 3 feature decisions (interpolation, visibility, pattern
   matching, generics); after each unit: full `make test`, commit, push,
   keep the single open PR current, update this tracker.
+
+---
+
+## Session log — 2026-12-13 (Full Engineering Upgrade, Phase 1 + first fixes)
+
+- Restored workspace after snapshot reset (`git reset --hard 9d9013b`),
+  re-verified baseline: make 0 warnings; unit 496/0 · pkg 149/0 ·
+  integration 49/49 · package 69/69 · examples 10/10 · spec 45/45 ·
+  fuzz 7/7.
+- Phase-1 audit (source + probes): confirmed B1 mutable covariance,
+  B2 unchecked `push`, B3 `Any`→concrete flows, B4 runtime-rejected
+  `Num` map keys, B5 literal-widening gap, B6 `por pkg` stub. Full
+  write-up: `docs/UPGRADE_AUDIT.md`.
+- Implemented: `type_assignable` (invariant List/Map, no Any downflow),
+  literal adaptation (list+map), element-checked `push`/`insert`,
+  `Conversion.expect_*` natives + `lib/Conversion.por`, hashable map
+  key checks, `por pkg` usage. Spec §5.1/§5.3/§12.3/§12.7 updated.
+- Tests: spec.sh 45 → **66/66**; unit 496 → **506/0**; full `make test`
+  green (49/49 · 69/69 · 10/10 · fuzz 7/7); 0 build warnings.
+- Fixed own prior defect: `9d9013b` had truncated
+  `docs/IMPLEMENTATION_STATUS.md` to 0 bytes — restored from `0516fd6`
+  and updated (fix list + evidence table).
+- Next: native `.i` tag audit → generics/traits (plan Phase 3) →
+  stdlib exposure (JSON/hashing) → networking/DB foundations.

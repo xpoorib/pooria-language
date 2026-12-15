@@ -271,6 +271,11 @@ type := "Int" | "Num" | "Bool" | "Text" | "Void" | "Nil"
       | IDENT [ "[" type { "," type } "]" ]
 ```
 
+Map keys must be hashable: `Text`, `Int`, `Bool` or `Nil` are the only
+key types the runtime hashes. A `Map[Num, …]` annotation, or a literal
+key of any other type, is a compile error. `Any` keys are allowed for
+dynamic maps and checked at runtime (a non-hashable key raises `fault`).
+
 ### 5.2 Literal types
 
 `42` is `Int`, `3.14` is `Num`, `"x"` is `Text`, `true` is `Bool`,
@@ -282,18 +287,44 @@ an `Int`/`Num` pair widens to `Num` (so `[1, 2.5]` is `List[Num]` and
 is *not* assignable to `List[Int]`), and any other mix gives `Any`
 (`[1, "s"]` is `List[Any]`).
 
-### 5.3 Compatibility (`A accepts B`)
+### 5.3 Compatibility (`A accepts B`) and assignability
 
-The checker accepts value of type `B` where `A` is required when:
+Two rules are distinguished.
+
+**Equality-based compatibility** — used by `==` / `!=` (compared in
+either direction) and by dynamic map-key lookup. The checker accepts a
+value of type `B` where `A` is required when:
 
 1. `A == B`, or
-2. `A == Any`, or `B == Any`, or `B == Nil` with `A == Any` — nil flows
-   only into `Any` (a `let x as Text be nil.` is a compile error), or
+2. `A == Any` or `B == Any` (Any compares with everything, both ways), or
 3. `A` is `Num` and `B` is `Int` (widening), or
-4. both are `List[·]` and their element types are compatible (covariant), or
-5. both are `Map[·,·]` and key/element types are compatible, or
-6. `A == Func` and `B` is a function type, or
-7. `A == Error` and `B == Error`.
+4. both are `List[·]` / `Map[·,·]` and their element (key/value) types
+   are compatible, or
+5. `A == Func`, or `A == Error` and `B == Error`, or
+6. `B == Nil` with `A == Any` — nil flows only into `Any` (a
+   `let x as Text be nil.` is a compile error).
+
+**Assignability** — used by `let` / `fix` / `set` annotations, call
+arguments, return values and record fields. It is stricter:
+
+1. `A == B`, or
+2. `A == Any` (Any accepts any value — but a value of type `Any` never
+   flows *into* a concrete `A`; use the `Conversion` module, §12.7), or
+3. `A` is `Num` and `B` is `Int` (widening), or
+4. both are `List[·]` and their element types are **mutually**
+   assignable; both are `Map[·,·]` and their key and value types are
+   mutually assignable. Mutable collections are **invariant**:
+   `List[Int]` and `List[Num]` do not convert in either direction,
+   because writes through one alias would violate the other, or
+5. `A == Func`, or `A == Error` and `B == Error`.
+
+A `List` / `Map` **literal** in an assignable position adapts to the
+annotation: an empty literal takes the annotated type; elements widen
+`Int → Num` where required; map keys must match exactly (keys are
+hashed and never widen); nested literals adapt recursively.
+
+An **untyped parameter** (`List[Any]`, `Map[Any, Any]`) accepts any
+list or map — an untyped view of the caller's collection (§12.3).
 
 Everything else is a compile error. There are no implicit conversions other
 than `Int → Num`.
@@ -708,6 +739,10 @@ plus the comparison natives `cmp` and `eq` (total ordering across types).
 - `sort` is a stable-for-scalars in-place insertion sort: it mutates and
   returns the same list; `cmp` orders mixed element types deterministically.
 - `insert`/`remove_at` raise `fault` on out-of-range indices.
+- `push` and `insert` type-check their value argument against the
+  caller's list element type at compile time (`push(ints, "x")` where
+  `ints` is `List[Int]` is a compile error). The value of an argument
+  passed to `push`/`insert` for a `List[Num]` widens `Int → Num`.
 - `map_list filter reduce any all` take a typed anonymous function
   (`function(x as Int) as Int … end`).
 - `sum` is `List[Int]` → `Int`; empty list → 0.
@@ -730,6 +765,16 @@ rather than raising. `read_lines` splits on `\n`.
 (`Num`), `elapsed(start)` seconds since a `clock()` reading, `sleep(ms)`
 (rejects negative values), `date()` a `Map` of local time: `year, month
 (1-12), day, hour, minute, second, weekday (0 = Sunday)`.
+
+### 12.7 Conversion
+
+`expect_int expect_num expect_text expect_bool` (`use Conversion.`) —
+explicit, checked conversions from `Any` into a concrete type. POORIA
+never flows `Any` into a concrete type implicitly (§5.3); these
+functions perform the conversion at runtime. Each returns the value
+when it has the required type (`expect_num` also accepts `Int` and
+widens it) and otherwise raises a catchable `fault` naming the actual
+type, e.g. `expected Int, got Text`.
 
 ---
 
