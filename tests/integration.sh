@@ -896,5 +896,24 @@ export POR_APP_CONFIG POR_APP_PORT
 check "poc-config" 0 "$(printf '0.0.0.0\n7777\n5')" $POR run "$TMP/poccfg/cfgtest.por"
 unset POR_APP_CONFIG POR_APP_PORT
 
+# --- por lint / por doc / por clean (real implementations) -------------
+mkdir -p "$TMP/cli"
+printf '# Good.\nfunction cli_ok(x as Int) as Int\n  return x.\nend\n' > "$TMP/cli/ok.por"
+check "lint-clean" 0 "lint: 1 file(s), 0 finding(s)" $POR lint "$TMP/cli/ok.por"
+printf '# W.\nfunction w() as Int\n  return 1. \nend\n' > "$TMP/cli/ws.por"
+check "lint-findings" 1 "(ignore)" $POR lint "$TMP/cli/ws.por"
+printf 'function broken(\n' > "$TMP/cli/broken.por"
+check "lint-syntax" 1 "(ignore)" $POR lint "$TMP/cli/broken.por"
+check "doc-generate" 0 "1" \
+  sh -c "'$POR' doc '$TMP/cli/ok.por' | grep -c '### cli_ok'"
+check "doc-module-comment" 0 "1" \
+  sh -c "'$POR' doc '$TMP/cli/ok.por' | grep -c 'Good.'"
+mkdir -p "$TMP/cli/build"
+touch "$TMP/cli/build/a.pbc" "$TMP/cli/build/b.pbc" "$TMP/cli/keep.por"
+check "clean-artifacts" 0 "2" \
+  sh -c "'$POR' clean '$TMP/cli' | grep -c '^removed '"
+check "clean-pbc-gone" 0 "" sh -c "[ ! -e '$TMP/cli/build/a.pbc' ] && [ ! -e '$TMP/cli/build/b.pbc' ]"
+check "clean-keeps-sources" 0 "keep.por" sh -c "cd '$TMP/cli' && ls keep.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

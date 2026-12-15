@@ -53,7 +53,10 @@ objects, message/kind strings, raise paths).
 | `por` CLI: run/check/build/dis/repl/version/help/pkg | **tested** | integration + package suites |
 | `por test` | **tested** | recursive `*_test.por` discovery, per-file pass/fail with stage + timing, `--json`, `--verbose`; exit 0/1/2; integration suite |
 | `por fmt` | **tested** | AST printer, `#`-comments preserved, idempotent (`--check` = exit 1), syntax errors refuse (exit 2, file untouched); unit + integration suites |
-| `por lint/doc/clean/lsp/dbg` | **stub (honest)** | exit 2 + ROADMAP pointer; **not functional** |
+| `por lint` | **tested** | compiler diagnostics + CRLF/trailing-whitespace/tab hygiene + `por fmt` drift; exit 0/1/2; integration suite |
+| `por doc` | **tested** | signature-level Markdown (module comments, imports, function/native/type) to stdout or `-o`; integration suite |
+| `por clean` | **tested** | recursive `*.pbc` removal only - sources/manifests untouched, symlinks not followed; integration suite |
+| `por lsp/dbg` | **stub (honest)** | exit 2 + ROADMAP pointer; **not functional** |
 | VS Code extension | **tested** | own TS server, 89 tests, CI job |
 | standalone `por lsp` | **missing** | must not fork a second LS implementation (§10) |
 | debugger / DAP | **missing** | no claims until it works on real programs |

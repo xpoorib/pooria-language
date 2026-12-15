@@ -98,11 +98,13 @@ per-phase progress and next actions live in `docs/PHASE_TRACKER.md`.
 - **Compiler (Phase 2 gaps)**: optimization passes beyond the current
   minimal set, constant-evaluation coverage, a formal stability contract
   for internal interfaces.
-- **Stdlib (Phase 5 gaps)**: JSON, regular expressions, random, env
-  vars, paths, encoding, process management, networking, crypto.
-- **DX (Phase 7 gaps)**: `por doc`, `por clean`, `por lint`, standalone
-  `por lsp` (must become the single LS — the extension's TS server is
-  interim; no second implementation may fork).
+- **Stdlib (Phase 5 gaps)**: regular expressions, random, encoding,
+  process management, crypto. (JSON, networking (`Net`/`HTTP`),
+  environment and path APIs shipped this session — spec 12.5/12.8/12.9.)
+- **DX (Phase 7 gaps)**: standalone `por lsp` (must become the single
+  LS — the extension's TS server is interim; no second implementation
+  may fork). `por lint`/`por doc`/`por clean` are now real (see
+  `docs/STATUS.md`).
 - **Debugger (Phase 8)**: not started — no DAP, no breakpoints, no debug
   symbols.
 - **Security/perf (Phase 9 gaps)**: static-analysis pass, coverage
