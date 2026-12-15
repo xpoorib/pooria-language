@@ -374,3 +374,30 @@ function parameter lists do not parse (single-line signatures);
   this sandbox; vendored amalgamation vs documented-blocked) → audit
   milestones 4–9 (pkg zip e2e, registry/semver, Win/macOS HTTP, CI
   gates) → open a new PR (never merge it).
+
+### Addendum — CLI milestone (`bbcdba4`)
+
+- **`por lint`/`por doc`/`por clean` are now real** (audit O-2): lint =
+  compiler diagnostics + CRLF/trailing-ws/tabs + `por fmt` drift
+  (exit 0/1/2); doc = signature-level Markdown (module comments,
+  imports, function/native/type + attached comments, stdout or `-o`);
+  clean = recursive `*.pbc` removal only (symlinks not followed).
+  `dbg`/`lsp` remain honest stubs (single-LS rule).
+- ASan caught a heap-buffer-overflow in `por doc`'s line splitter
+  (missing NUL terminator after `por_alloc`/malloc) — fixed in the
+  same commit; re-verified green.
+- Integration 80 → **88**; STATUS.md + IMPLEMENTATION_STATUS.md rows
+  synced (JSON/env/paths/networking/lint/doc/clean no longer listed
+  as gaps).
+- **Suite @`bbcdba4`**: make test rc=0 — unit 554/0 · pkg 149/0 ·
+  integration 88/88 · package 69/69 · examples 15/15 · spec 66/66 ·
+  fuzz 7/7; make test-asan rc=0 (leaks on); 0 build warnings.
+- **Next**: root `SECURITY.md` (threat model from audit evidence) →
+  docs suite (FRAMEWORK_READINESS_AUDIT, FRAMEWORK_COMPATIBILITY,
+  CHANGELOG, STATUS polish, NETWORKING/ASYNC_RUNTIME/FILESYSTEM/
+  JSON/DATABASE_CONNECTIVITY/DEVELOPER_TOOLING) → DB decision (no
+  system SQLite here; vendored amalgamation vs documented-blocked) →
+  audit M4 package/zip e2e + registry/semver → M5 remaining CLI
+  (`por lsp` reuse, `por dbg` minimal) → M6 VS Code → M7 docs sync →
+  M8 platform/fuzz/CI gates → M9 final report. Open a PR for this
+  batch; owner merges.
