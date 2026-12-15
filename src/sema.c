@@ -452,6 +452,7 @@ static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
   }
   int n = call->n_items;
   Type *at[n ? n : 1];
+  if (n == 0) at[0] = NULL;
   for (int i = 0; i < n; i++) at[i] = sema_expr(s, call->items[i]);
   const char *nm = sig->name ? sig->name : "function";
   /* Element-writing stdlib functions (spec 12.3): the value argument is
@@ -466,7 +467,7 @@ static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
                          strcmp(sig->name, "list_insert") == 0))
     elem_at = 2;
   Type *elem = NULL;
-  if (at[0] && at[0]->kind == TY_LIST && at[0]->arg0 &&
+  if (n > 0 && at[0] && at[0]->kind == TY_LIST && at[0]->arg0 &&
       at[0]->arg0->kind != TY_ANY && at[0]->arg0->kind != TY_POISON)
     elem = at[0]->arg0;
   int ok = 1;
