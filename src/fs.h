@@ -20,6 +20,22 @@ char *fs_basename(const char *path);         /* malloc'd */
 char *fs_read_file(const char *path, size_t *out_len);
 int fs_write_file(const char *path, const void *data, size_t len);
 
+int fs_is_symlink(const char *path); /* lstat-based; always 0 on Windows */
+
+/* Whole-file read with a hard size cap (bytes). Returns a malloc'd
+ * NUL-terminated buffer, or NULL with *err (malloc'd, caller frees)
+ * set to a short reason: open / stat / not-regular / size / read. */
+char *fs_read_file_max(const char *path, size_t max, size_t *out_len,
+                       char **err);
+
+/* Write len bytes to path atomically: create <path>.XXXXXX in the same
+ * directory, write, fsync, then rename over the target (replacing it).
+ * Existing permissions are preserved where the OS allows. On any failure
+ * the temporary file is removed, the target is untouched, and *err (when
+ * non-NULL) receives a malloc'd reason. Returns 0 on success. */
+int fs_write_file_atomic(const char *path, const void *data, size_t len,
+                         char **err);
+
 int fs_rename(const char *from, const char *to);
 int fs_remove_file(const char *path);
 int fs_rm_rf(const char *path); /* recursive; never follows symlinks */

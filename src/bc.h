@@ -115,6 +115,9 @@ void image_free(Image *im);      /* frees arrays; strings belong to pool */
 /* ---- .pbc file format ------------------------------------------------ */
 #define POR_PBC_MAGIC   "POBC"
 #define POR_PBC_VERSION 1
+/* Hard cap on .pbc files read from disk: bounds every allocation made
+ * while loading bytecode from a file (por run / por dis). */
+#define POR_PBC_MAX_FILE (256u * 1024u * 1024u)
 
 /* serialize: returns malloc'd buffer, *out_len set. NULL on OOM. */
 uint8_t *pbc_serialize(const Image *im, size_t *out_len);

@@ -629,5 +629,76 @@ print(len(empty)).
 EOF
 check "literal-join" 0 "$(printf '3.5\n0')" $POR run "$TMP/join.por"
 
+# --- Milestone 2: symlink-safe traversal, atomic fmt writes, pbc errors --
+SY="$TMP/symproj"; OUTDIR="$TMP/symout"
+mkdir -p "$SY/sub" "$OUTDIR"
+printf 'print("in").\n' > "$SY/sub/inner_test.por"
+printf 'print( "keep" ).\n' > "$OUTDIR/external_test.por"
+if ln -s "$OUTDIR" "$SY/evil" 2>/dev/null && ln -s "$TMP" "$SY/cycle" 2>/dev/null; then
+  # fmt walks the project but must never modify files reached via symlinks
+  check "fmt-symlink-walk" 0 "(ignore)" $POR fmt "$SY"
+  if grep -qF 'print( "keep" )' "$OUTDIR/external_test.por"; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL fmt-symlink-walk: external file was modified"
+  fi
+  # test discovery must not escape the project either
+  out=$("$POR" test "$SY" 2>&1); st=$?
+  if printf '%s' "$out" | grep -q "external_test"; then
+    fail=$((fail+1)); echo "FAIL test-symlink-walk: discovered external test"
+  elif [ "$st" != 0 ]; then
+    fail=$((fail+1)); echo "FAIL test-symlink-walk: status $st: $out"
+  else
+    pass=$((pass+1))
+  fi
+  # explicit symlinked-directory arguments are refused, not followed
+  check "fmt-refuse-symlink-dir" 2 "(ignore)" $POR fmt "$SY/evil"
+else
+  echo "SKIP symlink traversal tests (ln -s not supported here)"
+fi
+
+# atomic format write: a failed write must leave the source intact.
+# (POSIX-only: directory write-permission is not enforced the same way
+# through the Windows CRT.)
+case "$(uname -s)" in
+Linux*|Darwin*)
+  RO="$TMP/rofmt"; mkdir -p "$RO"
+  printf 'print( 1 ).\n' > "$RO/x.por"
+  chmod 555 "$RO"
+  check "fmt-atomic-readonly" 2 "(ignore)" $POR fmt "$RO/x.por"
+  chmod 755 "$RO"
+  if grep -qF 'print( 1 )' "$RO/x.por"; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL fmt-atomic-readonly: source damaged"
+  fi
+  nleft=$(ls -A "$RO" | wc -l)
+  if [ "$nleft" = "1" ]; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL fmt-atomic-readonly: leftover files ($nleft)"
+  fi
+  ;;
+esac
+
+# .pbc loading: every failure mode exits 1 with a message, never a crash
+PB="$TMP/pbcerr"; mkdir -p "$PB"
+: > "$PB/empty.pbc"
+check "pbc-empty" 1 "(ignore)" $POR run "$PB/empty.pbc"
+printf 'NOPE-not-pooria-bytecode-0123456789' > "$PB/bad.pbc"
+check "pbc-bad-magic" 1 "(ignore)" $POR run "$PB/bad.pbc"
+mkdir -p "$PB/dir.pbc"
+check "pbc-dir-suffix" 1 "(ignore)" $POR run "$PB/dir.pbc"
+check "pbc-dir-suffix-dis" 1 "(ignore)" $POR dis "$PB/dir.pbc"
+"$POR" build examples/fizzbuzz.por -o "$PB/real.pbc" >/dev/null 2>&1
+head -c 8 "$PB/real.pbc" > "$PB/cut8.pbc"
+check "pbc-truncated8" 1 "(ignore)" $POR run "$PB/cut8.pbc"
+head -c 20 "$PB/real.pbc" > "$PB/cut20.pbc"
+check "pbc-truncated20" 1 "(ignore)" $POR run "$PB/cut20.pbc"
+check "pbc-empty-dis" 1 "(ignore)" $POR dis "$PB/empty.pbc"
+# oversized: sparse file just beyond the 256 MiB read cap
+dd if=/dev/zero of="$PB/big.pbc" bs=1 count=0 seek=$((257 * 1024 * 1024)) 2>/dev/null
+check "pbc-oversized" 1 "(ignore)" $POR run "$PB/big.pbc"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

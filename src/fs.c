@@ -102,6 +102,114 @@ int fs_write_file(const char *path, const void *data, size_t len) {
   return rc;
 }
 
+int fs_is_symlink(const char *path) {
+  struct stat st;
+  return path && lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
+}
+
+char *fs_read_file_max(const char *path, size_t max, size_t *out_len,
+                       char **err) {
+  if (err) *err = NULL;
+  if (out_len) *out_len = 0;
+  FILE *f = path && *path ? fopen(path, "rb") : NULL;
+  if (!f) {
+    if (err) *err = por_strdup("cannot open file");
+    return NULL;
+  }
+  struct stat st;
+  if (fstat(fileno(f), &st) != 0) {
+    fclose(f);
+    if (err) *err = por_strdup("cannot stat file");
+    return NULL;
+  }
+  if (!S_ISREG(st.st_mode)) {
+    fclose(f);
+    if (err) *err = por_strdup("not a regular file");
+    return NULL;
+  }
+  if (st.st_size < 0 ||
+      (unsigned long long)st.st_size > (unsigned long long)max) {
+    fclose(f);
+    if (err) {
+      char m[192];
+      snprintf(m, sizeof m, "file too large (%llu bytes, limit %llu)",
+               (unsigned long long)st.st_size, (unsigned long long)max);
+      *err = por_strdup(m);
+    }
+    return NULL;
+  }
+  size_t sz = (size_t)st.st_size;
+  char *buf = por_alloc(sz + 1);
+  if (sz > 0 && fread(buf, 1, sz, f) != sz) {
+    fclose(f);
+    free(buf);
+    if (err) *err = por_strdup("read error");
+    return NULL;
+  }
+  if (fclose(f) != 0) {
+    free(buf);
+    if (err) *err = por_strdup("read error");
+    return NULL;
+  }
+  buf[sz] = 0;
+  if (out_len) *out_len = sz;
+  return buf;
+}
+
+int fs_write_file_atomic(const char *path, const void *data, size_t len,
+                         char **err) {
+  if (err) *err = NULL;
+  if (!path || !*path) {
+    if (err) *err = por_strdup("empty path");
+    return -1;
+  }
+  size_t n = strlen(path);
+  char *tmpl = por_alloc(n + 8);
+  memcpy(tmpl, path, n);
+  memcpy(tmpl + n, ".XXXXXX", 8); /* mkstemp template in the same dir */
+  int fd = mkstemp(tmpl);
+  if (fd < 0) {
+    if (err) *err = por_strdup(strerror(errno));
+    free(tmpl);
+    return -1;
+  }
+  struct stat st;
+  if (stat(path, &st) == 0) (void)fchmod(fd, st.st_mode & 0777);
+  const char *p = (const char *)data;
+  size_t left = len;
+  while (left > 0) {
+    ssize_t w = write(fd, p, left);
+    if (w < 0) {
+      if (errno == EINTR) continue;
+      goto fail;
+    }
+    p += w;
+    left -= (size_t)w;
+  }
+  if (fsync(fd) != 0) goto fail;
+  if (close(fd) != 0) {
+    fd = -1; /* closed even when close() reports an error */
+    goto fail;
+  }
+  fd = -1;
+  if (rename(tmpl, path) != 0) {
+    /* some platforms refuse to rename over an existing file */
+    if (errno != EEXIST || unlink(path) != 0 || rename(tmpl, path) != 0)
+      goto fail;
+  }
+  free(tmpl);
+  return 0;
+
+fail: {
+  int e = errno;
+  if (fd >= 0) close(fd);
+  unlink(tmpl);
+  if (err) *err = por_strdup(strerror(e));
+  free(tmpl);
+  return -1;
+}
+}
+
 int fs_rename(const char *from, const char *to) {
   return rename(from, to) == 0 ? 0 : -1;
 }

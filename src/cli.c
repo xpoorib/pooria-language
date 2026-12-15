@@ -4,6 +4,7 @@
 #include "fmt.h"
 #include "compile.h"
 #include "cmd_pkg.h"
+#include "fs.h"
 #include "vm.h"
 #include <errno.h>
 #ifdef _WIN32
@@ -69,21 +70,15 @@ static int cmd_build(const char *path, const char *out_path) {
   free(err);
   size_t len = 0;
   uint8_t *buf = pbc_serialize(im, &len);
-  FILE *f = fopen(out_path, "wb");
-  if (!f) {
-    fprintf(stderr, "pooria: cannot write '%s': %s\n", out_path, strerror(errno));
+  char *werr = NULL;
+  if (fs_write_file_atomic(out_path, buf, len, &werr) != 0) {
+    fprintf(stderr, "pooria: cannot write '%s': %s\n", out_path,
+            werr ? werr : "write failed");
+    free(werr);
     free(buf);
     cs_free(&cs);
     return 1;
   }
-  if (fwrite(buf, 1, len, f) != len) {
-    fprintf(stderr, "pooria: short write to '%s'\n", out_path);
-    fclose(f);
-    free(buf);
-    cs_free(&cs);
-    return 1;
-  }
-  fclose(f);
   free(buf);
   printf("wrote %s (%zu bytes)\n", out_path, len);
   cs_free(&cs);
@@ -111,24 +106,18 @@ static int cmd_check(const char *path) {
 static int cmd_dis(const char *path) {
   size_t n = strlen(path);
   if (n > 4 && strcmp(path + n - 4, ".pbc") == 0) {
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-      fprintf(stderr, "pooria: cannot read '%s'\n", path);
+    size_t sz = 0;
+    char *rerr = NULL;
+    uint8_t *buf =
+        (uint8_t *)fs_read_file_max(path, POR_PBC_MAX_FILE, &sz, &rerr);
+    if (!buf) {
+      fprintf(stderr, "pooria: cannot read '%s': %s\n", path,
+              rerr ? rerr : "read error");
+      free(rerr);
       return 1;
     }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    uint8_t *buf = por_alloc((size_t)sz);
-    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
-      fprintf(stderr, "pooria: read error\n");
-      fclose(f);
-      free(buf);
-      return 1;
-    }
-    fclose(f);
     char *err = NULL;
-    Image *im = pbc_load(buf, (size_t)sz, &err);
+    Image *im = pbc_load(buf, sz, &err);
     free(buf);
     if (!im) {
       fprintf(stderr, "pooria: %s\n", err ? err : "load failed");
@@ -158,24 +147,18 @@ static int cmd_dis(const char *path) {
 }
 
 static int cmd_run_pbc(const char *path) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
-    fprintf(stderr, "pooria: cannot read '%s'\n", path);
+  size_t sz = 0;
+  char *rerr = NULL;
+  uint8_t *buf =
+      (uint8_t *)fs_read_file_max(path, POR_PBC_MAX_FILE, &sz, &rerr);
+  if (!buf) {
+    fprintf(stderr, "pooria: cannot read '%s': %s\n", path,
+            rerr ? rerr : "read error");
+    free(rerr);
     return 1;
   }
-  fseek(f, 0, SEEK_END);
-  long sz = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  uint8_t *buf = por_alloc((size_t)sz);
-  if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
-    fprintf(stderr, "pooria: read error\n");
-    fclose(f);
-    free(buf);
-    return 1;
-  }
-  fclose(f);
   char *err = NULL;
-  Image *im = pbc_load(buf, (size_t)sz, &err);
+  Image *im = pbc_load(buf, sz, &err);
   free(buf);
   if (!im) {
     fprintf(stderr, "pooria: %s\n", err ? err : "load failed");

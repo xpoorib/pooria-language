@@ -8,6 +8,7 @@
 #include "bc.h"
 #include "value.h"
 #include "fmt.h"
+#include "fs.h"
 #include "vm.h"
 
 static int failures = 0, checks = 0;
@@ -886,6 +887,64 @@ static void test_runtime_hardening(void) {
   }
 }
 
+/* Milestone 2: bounded file reads + atomic writes (fs.c). */
+static void test_fs_io_safety(void) {
+  const char *a = "por_unit_fs_a.dat";
+  const char *b = "por_unit_fs_b.dat";
+  size_t len = 0;
+  char *err = NULL;
+
+  /* bounded read: happy path */
+  CHECK(fs_write_file(a, "hello", 5) == 0, "fs_write_file failed");
+  char *buf = fs_read_file_max(a, 1024, &len, &err);
+  CHECK(buf != NULL && len == 5 && strcmp(buf, "hello") == 0,
+        "bounded read content");
+  CHECK(err == NULL, "bounded read reports no error");
+  free(buf);
+  free(err);
+  err = NULL;
+
+  /* size cap rejects before allocating */
+  buf = fs_read_file_max(a, 3, &len, &err);
+  CHECK(buf == NULL && err != NULL, "oversize read rejected");
+  free(err);
+  err = NULL;
+
+  /* directories are not regular files */
+  buf = fs_read_file_max(".", 1024, &len, &err);
+  CHECK(buf == NULL && err != NULL, "directory read rejected");
+  free(err);
+  err = NULL;
+
+  /* atomic write + atomic replace */
+  CHECK(fs_write_file_atomic(b, "abc", 3, &err) == 0, "atomic write");
+  CHECK(err == NULL, "atomic write reports no error");
+  buf = fs_read_file(b, &len);
+  CHECK(buf != NULL && len == 3 && strcmp(buf, "abc") == 0,
+        "atomic write content");
+  free(buf);
+  CHECK(fs_write_file_atomic(b, "abcdef", 6, &err) == 0, "atomic replace");
+  buf = fs_read_file(b, &len);
+  CHECK(buf != NULL && len == 6 && strcmp(buf, "abcdef") == 0,
+        "atomic replace content");
+  free(buf);
+
+  /* failure path: target untouched, reason reported */
+  err = NULL;
+  CHECK(fs_write_file_atomic("por_unit_nodir_zz/x", "a", 1, &err) != 0,
+        "atomic write fails for missing directory");
+  CHECK(err != NULL, "atomic failure reports a reason");
+  free(err);
+
+  /* symlink helper: plain files and missing paths are not symlinks */
+  CHECK(fs_is_symlink(a) == 0, "regular file is not a symlink");
+  CHECK(fs_is_symlink("por_unit_nodir_zz") == 0,
+        "missing path is not a symlink");
+
+  fs_remove_file(a);
+  fs_remove_file(b);
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -903,6 +962,7 @@ int main(void) {
   test_sema_errors();
   test_sema_closures();
   test_type_compat();
+  test_fs_io_safety();
   printf("unit: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }
