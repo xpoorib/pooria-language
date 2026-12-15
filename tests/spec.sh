@@ -318,5 +318,83 @@ reject "5.4 mixed add" 'print(to_text(1 + "a")).'
 reject "5.5 and on non-Bool" 'print(to_text(1 and true)).'
 reject "5.4 annotation mismatch" 'let x as Int be "text".'
 
+# --- §5.3 type safety: assignability, invariance, adaptation ------------
+reject_msg "5.3 List[Num]<-List[Int] alias" "cannot assign List[Int] to List[Num]" \
+  'let ints as List[Int] be [1].
+let nums as List[Num] be ints.'
+reject_msg "5.3 List[Any]->List[Int]" "cannot assign List[Any] to List[Int]" \
+  'let ia as List[Any] be [].
+let ii as List[Int] be ia.'
+reject_msg "5.3 Any->Int" "cannot assign Any to Int" \
+  'let a as Any be "s".
+let i as Int be a.'
+reject_msg "5.3 return Any->Text" "cannot assign Any to Text" \
+  'function f() as Text
+  let a as Any be "x".
+  return a.
+end'
+reject_msg "5.3 set Num->Int" "cannot assign Num to Int" \
+  'let i as Int be 1.
+set i to 2.5.'
+reject_msg "5.3 Map[Text,Num]<-Map[Text,Int]" "cannot assign" \
+  'let mi as Map[Text, Int] be { "a": 1 }.
+let mn as Map[Text, Num] be mi.'
+reject_msg "5.3 push element check" "element of 'push': expected Int, got Text" \
+  'use Collections.
+let xs as List[Int] be [1].
+Collections.push(xs, "text").'
+reject_msg "5.3 insert element check" "element of 'insert': expected Int, got Text" \
+  'use Collections.
+let xs as List[Int] be [1].
+Collections.insert(xs, 0, "text").'
+reject_msg "5.3 Num map key annotation" "map keys must be Text, Int, Bool or Nil" \
+  'let m as Map[Num, Text] be { 1.0: "one" }.'
+reject_msg "5.3 Num map literal key" "map keys must be Text, Int, Bool or Nil" \
+  'let m be { 1.0: "one" }.'
+run_ok "5.3 list literal adapts to List[Num]" "2.0" \
+  'use Math.
+let ns as List[Num] be [1, 4].
+print(to_text(Math.sqrt(ns[1]))).'
+run_ok "5.3 empty list literal typed" "0" \
+  'let xs as List[Int] be [].
+print(to_text(len(xs))).'
+run_ok "5.3 empty map literal typed" "0" \
+  'let m as Map[Text, Int] be {}.
+print(to_text(len(m))).'
+run_ok "5.3 push widens Int into List[Num]" "1" \
+  'use Collections.
+let ns as List[Num] be [].
+Collections.push(ns, 2).
+print(to_text(len(ns))).'
+run_ok "5.3 List[Any] parameter view" "3" \
+  'use Collections.
+let xs as List[Int] be [3, 1, 2].
+print(to_text(len(Collections.sort(xs)))).'
+run_ok "5.5 Any equality stays permissive" "true" \
+  'let a as Any be 5.
+print(to_text(a == 5)).'
+
+# --- §12.7 Conversion: explicit checked conversions ---------------------
+run_ok "12.7 expect_int ok" "50" \
+  'use Conversion.
+let a as Any be 42.
+print(to_text(Conversion.expect_int(a) + 8)).'
+run_ok "12.7 expect_num widens Int" "2.5" \
+  'use Conversion.
+let a as Any be 2.
+print(to_text(Conversion.expect_num(a) + 0.5)).'
+run_ok "12.7 expect_bool ok" "true" \
+  'use Conversion.
+let a as Any be true.
+print(to_text(Conversion.expect_bool(a))).'
+fault_msg "12.7 expect_int fault" "expected Int, got Text" \
+  'use Conversion.
+let a as Any be "boom".
+print(to_text(Conversion.expect_int(a))).'
+fault_msg "12.7 expect_text fault" "expected Text, got Int" \
+  'use Conversion.
+let a as Any be 7.
+print(to_text(Conversion.expect_text(a))).'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
