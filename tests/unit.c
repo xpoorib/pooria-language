@@ -1078,6 +1078,32 @@ static void test_http_client(void) {
   fs_remove_file(path);
 }
 
+
+/* ---- fs_normalize lexical edges (spec 12.5) -------------------------- */
+static void test_fs_normalize(void) {
+  struct { const char *in, *want; } cases[] = {
+    {"", "."},
+    {".", "."},
+    {"a/b/../c", "a/c"},
+    {"/x/./y//z", "/x/y/z"},
+    {"/../a", "/a"},
+    {"..", ".."},
+    {"../..", "../.."},
+    {"a/..", "."},
+    {"/", "/"},
+    {"a//b/", "a/b"},
+    {"./a", "a"},
+    {"a/./b", "a/b"},
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    char *r = fs_normalize(cases[i].in);
+    CHECK(r && strcmp(r, cases[i].want) == 0,
+          "normalize('%s') = '%s', want '%s'",
+          cases[i].in, r ? r : "(null)", cases[i].want);
+    free(r);
+  }
+}
+
 int main(void) {
   test_lex_basic();
   test_lex_dot_rules();
@@ -1096,6 +1122,7 @@ int main(void) {
   test_sema_closures();
   test_type_compat();
   test_fs_io_safety();
+  test_fs_normalize();
   test_net_tcp();
   test_http_client();
   printf("unit: %d checks, %d failures\n", checks, failures);

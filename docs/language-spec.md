@@ -757,10 +757,33 @@ exits with status 1.
 
 ### 12.5 Files
 
-`read write append exists remove mkdir is_file is_dir list read_lines`.
+`read write append exists remove mkdir is_file is_dir list read_lines`
+`size mtime copy move rmdir remove_all join normalize temp_file temp_dir`
+`cwd is_symlink env set_env env_or`.
+
 All paths are `Text`. `read`/`write`/`append`/`remove` raise `io` errors
 on failure (catchable with `attempt`/`rescue`); `exists` returns `false`
 rather than raising. `read_lines` splits on `\n`.
+
+- `size` is the byte length of a regular file; `mtime` is the
+  modification time in epoch seconds. Both fault (kind `fs`) when the
+  file is missing or not a regular file.
+- `copy` streams through a sibling temporary file and renames it into
+  place; `move` is a rename; `rmdir` removes an *empty* directory;
+  `remove_all` removes a tree recursively without following symlinks.
+- `join(a, b)` appends with a single `/`; `normalize` is purely
+  lexical: it collapses `//`, `.` and `..`, converts `\` to `/` on
+  Windows, and does **not** resolve symlinks. `""` and `"."` normalize
+  to `"."`.
+- `temp_file`/`temp_dir` create private entries under `$TMPDIR`
+  (Windows: `%TEMP%`/`%TMP%`, else the working directory); the caller
+  owns them and must clean them up.
+- `cwd` is the process working directory. `is_symlink` is always
+  `false` on Windows (the platform layer documents no symlink support).
+- `env(name)` returns the value or `""`; `env_or(name, fallback)`
+  returns the fallback when unset; `set_env` updates the process
+  environment (names containing `=` are ignored). Faults use kind
+  `fs`.
 
 ### 12.6 Time
 

@@ -11,6 +11,9 @@ POR=./por
 PYTHON=${PYTHON:-python3}
 command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 TMP=$(mktemp -d)
+# Files.temp_file/temp_dir (and any POORIA code under test) resolve
+# $TMPDIR first: keep every scratch entry inside the suite's temp dir.
+export TMPDIR="$TMP"
 # one path form everywhere: m-form on MSYS2 (native por.exe does not
 # convert env values or text embedded in generated .por sources),
 # unchanged on Linux
@@ -808,6 +811,34 @@ rescue e as Error
 end
 EOF
 check "http-scheme" 0 "$(printf 'caught http')" $POR run "$TMP/httpscheme.por"
+
+# --- Files expansion (spec 12.5): paths, copy/move, temp, env, cwd -----
+cat > "$TMP/filesx.por" <<EOF
+use Files.
+print(Files.join("a", "b")).
+print(Files.normalize("x/./y//z/../w")).
+print(Files.normalize("")).
+let tf be Files.temp_file().
+Files.write(tf, "abc").
+print(to_text(Files.size(tf))).
+print(to_text(Files.mtime(tf) > 0)).
+let td be Files.temp_dir().
+Files.mkdir(td + "/sub").
+Files.copy(tf, td + "/sub/c.txt").
+print(Files.read(td + "/sub/c.txt")).
+Files.move(td + "/sub/c.txt", td + "/sub/m.txt").
+print(to_text(Files.exists(td + "/sub/c.txt"))).
+Files.remove(td + "/sub/m.txt").
+Files.rmdir(td + "/sub").
+print(to_text(Files.exists(td + "/sub"))).
+Files.remove_all(td).
+Files.remove(tf).
+Files.set_env("POR_IT_X", "7").
+print(Files.env_or("POR_IT_X", "no")).
+print(Files.env_or("POR_IT_MISSING", "nope")).
+print(to_text(Files.cwd() != "")).
+EOF
+check "files-expansion" 0 "$(printf 'a/b\nx/y/w\n.\n3\ntrue\nabc\nfalse\nfalse\n7\nnope\ntrue')" $POR run "$TMP/filesx.por"
 
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -9,6 +9,11 @@
 
 #include "portable.h"
 
+#ifdef _WIN32
+#include <process.h>
+#define getpid _getpid
+#endif
+
 int fs_exists(const char *path) {
   struct stat st;
   return path && stat(path, &st) == 0;
@@ -261,4 +266,242 @@ char *fs_pooria_home(void) {
   if (!home || !*home) home = getenv("USERPROFILE");
   if (!home || !*home) home = ".";
   return fs_join(home, ".pooria");
+}
+
+
+/* ---- expansion (spec 12.5) ------------------------------------------- */
+
+static const char *fs_tmp_dir(void) {
+  const char *d = getenv("TMPDIR");
+#ifdef _WIN32
+  if (!d || !*d) d = getenv("TEMP");
+  if (!d || !*d) d = getenv("TMP");
+#endif
+  if (!d || !*d) d = ".";
+  return d;
+}
+
+int fs_copy(const char *from, const char *to, char **err) {
+  if (err) *err = NULL;
+  if (!from || !*from || !to || !*to) {
+    if (err) *err = por_strdup("empty path");
+    return -1;
+  }
+  struct stat st;
+  if (stat(from, &st) != 0) {
+    if (err) *err = por_strdup(strerror(errno));
+    return -1;
+  }
+  if (S_ISDIR(st.st_mode)) {
+    if (err) *err = por_strdup("cannot copy a directory");
+    return -1;
+  }
+  FILE *in = fopen(from, "rb");
+  if (!in) {
+    if (err) *err = por_strdup(strerror(errno));
+    return -1;
+  }
+  size_t tn = strlen(to);
+  char *tmpl = por_alloc(tn + 16);
+  snprintf(tmpl, tn + 16, "%s.XXXXXX", to);
+  int tfd = mkstemp(tmpl);
+  if (tfd < 0) {
+    if (err) *err = por_strdup(strerror(errno));
+    free(tmpl);
+    fclose(in);
+    return -1;
+  }
+  FILE *out = fdopen(tfd, "wb");
+  if (!out) {
+    if (err) *err = por_strdup(strerror(errno));
+    close(tfd);
+    unlink(tmpl);
+    free(tmpl);
+    fclose(in);
+    return -1;
+  }
+  int rc = 0;
+  char buf[65536];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
+    if (fwrite(buf, 1, n, out) != n) {
+      if (err) *err = por_strdup(strerror(errno));
+      rc = -1;
+      break;
+    }
+  }
+  if (rc == 0 && ferror(in)) {
+    if (err) *err = por_strdup(strerror(errno));
+    rc = -1;
+  }
+  fclose(in);
+  if (fclose(out) != 0 && rc == 0) {
+    if (err) *err = por_strdup(strerror(errno));
+    rc = -1;
+  }
+  if (rc == 0 && rename(tmpl, to) != 0) {
+    if (err) *err = por_strdup(strerror(errno));
+    rc = -1;
+  }
+  if (rc != 0) unlink(tmpl);
+  free(tmpl);
+  return rc;
+}
+
+int fs_rmdir(const char *path, char **err) {
+  if (err) *err = NULL;
+  if (!path || !*path) {
+    if (err) *err = por_strdup("empty path");
+    return -1;
+  }
+  if (rmdir(path) != 0) {
+    if (err) *err = por_strdup(strerror(errno));
+    return -1;
+  }
+  return 0;
+}
+
+char *fs_normalize(const char *path) {
+  if (!path) return NULL;
+  size_t len = strlen(path);
+  char *work = por_alloc(len + 2);
+#ifdef _WIN32
+  for (size_t i = 0; i < len; i++)
+    work[i] = (path[i] == '\\') ? '/' : path[i];
+#else
+  memcpy(work, path, len + 1);
+#endif
+  if (len == 0) {
+    work[0] = '.';
+    work[1] = 0;
+    return work;
+  }
+
+  size_t i = 0;
+  int root = 0;
+  char drive[4] = "";
+  if (((work[0] >= 'A' && work[0] <= 'Z') ||
+       (work[0] >= 'a' && work[0] <= 'z')) &&
+      work[1] == ':') {
+    drive[0] = work[0];
+    drive[1] = ':';
+    i = 2;
+  }
+  if (work[i] == '/') {
+    root = 1;
+    while (work[i] == '/') i++;
+  }
+
+  /* component stack (offsets into a scratch buffer) */
+  char *scratch = por_alloc(len + 2);
+  size_t sc = 0;
+  char **comps = NULL;
+  size_t *offs = NULL, *lens = NULL;
+  size_t nc = 0, cap = 0;
+  while (work[i]) {
+    size_t start = i;
+    while (work[i] && work[i] != '/') i++;
+    size_t l = i - start;
+    while (work[i] == '/') i++;
+    if (l == 0) continue;
+    if (l == 1 && work[start] == '.') continue;
+    if (l == 2 && work[start] == '.' && work[start + 1] == '.') {
+      if (nc > 0 && !(lens[nc - 1] == 2 &&
+                      scratch[offs[nc - 1]] == '.' &&
+                      scratch[offs[nc - 1] + 1] == '.')) {
+        nc--; /* pop the previous component */
+      } else if (!root) {
+        /* keep leading ".." for relative paths */
+        goto push;
+      }
+      continue;
+    }
+  push:
+    if (nc == cap) {
+      cap = cap ? cap * 2 : 16;
+      comps = por_realloc(comps, cap * sizeof(char *));
+      offs = por_realloc(offs, cap * sizeof(size_t));
+      lens = por_realloc(lens, cap * sizeof(size_t));
+    }
+    memcpy(scratch + sc, work + start, l);
+    offs[nc] = sc;
+    lens[nc] = l;
+    nc++;
+    sc += l;
+    scratch[sc++] = '/';
+  }
+
+  /* assemble: drive + root + components */
+  size_t outn = strlen(drive) + (root ? 1 : 0);
+  for (size_t k = 0; k < nc; k++) outn += lens[k] + 1;
+  char *out = por_alloc(outn + 2);
+  size_t o = 0;
+  strcpy(out + o, drive);
+  o += strlen(drive);
+  if (root) out[o++] = '/';
+  if (nc == 0) {
+    if (!root && drive[0] == 0) {
+      out[o++] = '.';
+    }
+  } else {
+    for (size_t k = 0; k < nc; k++) {
+      if (k > 0) out[o++] = '/';
+      memcpy(out + o, scratch + offs[k], lens[k]);
+      o += lens[k];
+    }
+  }
+  out[o] = 0;
+  free(comps);
+  free(offs);
+  free(lens);
+  free(scratch);
+  free(work);
+  return out;
+}
+
+char *fs_temp_file(void) {
+  const char *dir = fs_tmp_dir();
+  size_t n = strlen(dir) + 32;
+  char *p = por_alloc(n);
+  snprintf(p, n, "%s/pooria-XXXXXX", dir);
+  int fd = mkstemp(p);
+  if (fd < 0) {
+    free(p);
+    return NULL;
+  }
+  close(fd);
+  return p;
+}
+
+char *fs_temp_dir(void) {
+  const char *dir = fs_tmp_dir();
+  static unsigned seq;
+  for (int t = 0; t < 100; t++) {
+    size_t n = strlen(dir) + 48;
+    char *p = por_alloc(n);
+    snprintf(p, n, "%s/pooria-tmp-%d-%u", dir, (int)getpid(), seq++);
+    if (mkdir(p, 0700) == 0) return p;
+    free(p);
+  }
+  return NULL;
+}
+
+char *fs_cwd(void) {
+  size_t cap = 4096;
+  char *buf = por_alloc(cap);
+  for (;;) {
+    if (getcwd(buf, cap)) return buf;
+    if (errno != ERANGE) {
+      free(buf);
+      return NULL;
+    }
+    cap *= 2;
+    buf = por_realloc(buf, cap);
+  }
+}
+
+long long fs_mtime(const char *path) {
+  struct stat st;
+  if (!path || stat(path, &st) != 0) return -1;
+  return (long long)st.st_mtime;
 }

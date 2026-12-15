@@ -47,4 +47,24 @@ int fs_find_root(const char *from_dir, const char *marker, char **out_root);
 /* $POORIA_HOME, else $HOME/.pooria, else $USERPROFILE/.pooria, else ./.pooria */
 char *fs_pooria_home(void);
 
+/* ---- expansion (spec 12.5) ------------------------------------------ */
+/* Copy a regular file (streamed through a sibling temp file, then
+ * renamed over `to`). Returns 0 or -1 with *err (malloc'd) set. */
+int fs_copy(const char *from, const char *to, char **err);
+/* Remove an empty directory. Returns 0 or -1 with *err set. */
+int fs_rmdir(const char *path, char **err);
+/* Lexical path normalization: collapses "//", "." and ".." (never
+ * touching the filesystem, so symlinks are NOT resolved), converts
+ * backslashes to slashes on Windows, keeps a leading "/" and a drive
+ * prefix. "" and "." normalize to ".". Caller frees. */
+char *fs_normalize(const char *path);
+/* Create an empty private temp file/dir and return its path
+ * (caller frees; the caller owns cleanup). NULL on failure. */
+char *fs_temp_file(void);
+char *fs_temp_dir(void);
+/* Current working directory (malloc'd) or NULL. */
+char *fs_cwd(void);
+/* Modification time (epoch seconds) or -1. */
+long long fs_mtime(const char *path);
+
 #endif

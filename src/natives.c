@@ -17,7 +17,9 @@
 
 #include "portable.h"
 #include "json.h"
+#include "fs.h"
 #include "net.h"
+#include <errno.h>
 #include "http.h"
 
 /* ---- small helpers ---------------------------------------------------- */
@@ -1374,6 +1376,185 @@ static Value n_http_request(VM *vm, Value *args, int argc) {
   return resp;
 }
 
+
+/* --------------------------------------------------------------------
+ * Files expansion (spec 12.5): metadata, copy/move, paths, temp, cwd,
+ * environment. Errors raise catchable faults with kind "fs".
+ * ------------------------------------------------------------------ */
+static void fs_fault(VM *vm, const char *what, const char *path,
+                     const char *detail) {
+  if (detail && *detail)
+    vm_raise_msg(vm, "fs", "%s '%s': %s", what, path ? path : "", detail);
+  else
+    vm_raise_msg(vm, "fs", "%s '%s'", what, path ? path : "");
+}
+
+static Value n_fs_size(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_size", 0, "Text"); return val_nil(); }
+  const char *path = ((Str *)args[0].o)->bytes;
+  long sz = fs_file_size(path);
+  if (sz < 0) {
+    if (!fs_exists(path)) fs_fault(vm, "cannot stat", path, "no such file");
+    else fs_fault(vm, "cannot stat", path, "not a regular file");
+    return val_nil();
+  }
+  return val_int(sz);
+}
+
+static Value n_fs_mtime(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_mtime", 0, "Text"); return val_nil(); }
+  const char *path = ((Str *)args[0].o)->bytes;
+  long long t = fs_mtime(path);
+  if (t < 0) {
+    fs_fault(vm, "cannot stat", path, "no such file");
+    return val_nil();
+  }
+  return val_int(t);
+}
+
+static Value n_fs_copy(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_copy", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_copy", 1, "Text"); return val_nil(); }
+  char *err = NULL;
+  if (fs_copy(((Str *)args[0].o)->bytes, ((Str *)args[1].o)->bytes, &err) != 0) {
+    fs_fault(vm, "cannot copy", ((Str *)args[0].o)->bytes, err ? err : "unknown");
+    free(err);
+    return val_nil();
+  }
+  free(err);
+  return val_nil();
+}
+
+static Value n_fs_move(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_move", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_move", 1, "Text"); return val_nil(); }
+  const char *from = ((Str *)args[0].o)->bytes;
+  const char *to = ((Str *)args[1].o)->bytes;
+  if (fs_rename(from, to) != 0) {
+    fs_fault(vm, "cannot move", from, strerror(errno));
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_fs_rmdir(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_rmdir", 0, "Text"); return val_nil(); }
+  char *err = NULL;
+  if (fs_rmdir(((Str *)args[0].o)->bytes, &err) != 0) {
+    fs_fault(vm, "cannot remove directory", ((Str *)args[0].o)->bytes,
+             err ? err : "unknown");
+    free(err);
+    return val_nil();
+  }
+  free(err);
+  return val_nil();
+}
+
+static Value n_fs_remove_all(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_remove_all", 0, "Text"); return val_nil(); }
+  const char *path = ((Str *)args[0].o)->bytes;
+  if (fs_rm_rf(path) != 0) {
+    fs_fault(vm, "cannot remove", path, strerror(errno));
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_fs_join(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_join", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_join", 1, "Text"); return val_nil(); }
+  char *j = fs_join(((Str *)args[0].o)->bytes, ((Str *)args[1].o)->bytes);
+  Value v = val_obj(str_new(vm, j, (int)strlen(j)));
+  free(j);
+  return v;
+}
+
+static Value n_fs_normalize(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_normalize", 0, "Text"); return val_nil(); }
+  char *p = fs_normalize(((Str *)args[0].o)->bytes);
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_temp_file(VM *vm, Value *args, int argc) {
+  (void)vm; (void)args; (void)argc;
+  char *p = fs_temp_file();
+  if (!p) {
+    vm_raise_msg(vm, "fs", "cannot create temp file");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_temp_dir(VM *vm, Value *args, int argc) {
+  (void)vm; (void)args; (void)argc;
+  char *p = fs_temp_dir();
+  if (!p) {
+    vm_raise_msg(vm, "fs", "cannot create temp directory");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_cwd(VM *vm, Value *args, int argc) {
+  (void)vm; (void)args; (void)argc;
+  char *p = fs_cwd();
+  if (!p) {
+    vm_raise_msg(vm, "fs", "cannot read working directory");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_is_symlink(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_is_symlink", 0, "Text"); return val_nil(); }
+  return val_bool(fs_is_symlink(((Str *)args[0].o)->bytes));
+}
+
+static Value n_fs_env_get(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_env_get", 0, "Text"); return val_nil(); }
+  const char *name = ((Str *)args[0].o)->bytes;
+  const char *v = getenv(name);
+  return val_obj(str_new(vm, v ? v : "", v ? (int)strlen(v) : 0));
+}
+
+static Value n_fs_env_set(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_env_set", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_env_set", 1, "Text"); return val_nil(); }
+  const char *name = ((Str *)args[0].o)->bytes;
+  const char *val = ((Str *)args[1].o)->bytes;
+  if (!strchr(name, '=')) {
+#ifdef _WIN32
+    if (_putenv_s(name, val) != 0)
+#else
+    if (setenv(name, val, 1) != 0)
+#endif
+    {
+      fs_fault(vm, "cannot set environment variable", name, strerror(errno));
+      return val_nil();
+    }
+  }
+  return val_nil();
+}
+
 static const NativeEntry TABLE[] = {
   /* prelude */
   {"print", n_print, 1},
@@ -1398,6 +1579,13 @@ static const NativeEntry TABLE[] = {
   {"tcp_set_timeout", n_tcp_set_timeout, 2},
   {"tcp_local_port", n_tcp_local_port, 1},
   {"http_request", n_http_request, 5},
+  {"fs_size", n_fs_size, 1}, {"fs_mtime", n_fs_mtime, 1},
+  {"fs_copy", n_fs_copy, 2}, {"fs_move", n_fs_move, 2},
+  {"fs_rmdir", n_fs_rmdir, 1}, {"fs_remove_all", n_fs_remove_all, 1},
+  {"fs_join", n_fs_join, 2}, {"fs_normalize", n_fs_normalize, 1},
+  {"fs_temp_file", n_fs_temp_file, 0}, {"fs_temp_dir", n_fs_temp_dir, 0},
+  {"fs_cwd", n_fs_cwd, 0}, {"fs_is_symlink", n_fs_is_symlink, 1},
+  {"fs_env_get", n_fs_env_get, 1}, {"fs_env_set", n_fs_env_set, 2},
   /* math */
   {"sqrt", n_sqrt, 1}, {"sin", n_sin, 1}, {"cos", n_cos, 1}, {"tan", n_tan, 1},
   {"exp", n_exp, 1}, {"log", n_log, 1}, {"pow", n_pow, 2}, {"atan2", n_atan2, 2},
