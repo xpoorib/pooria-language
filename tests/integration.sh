@@ -164,6 +164,64 @@ check "undef-name" 1 "(ignore)" $POR check "$TMP/bad2.por"
 if grep -q "undefined name" "$TMP/err"; then pass=$((pass+1)); else
   echo "FAIL undef-name: wrong diagnostic"; fail=$((fail+1)); fi
 
+# --- por test runner + prelude assert -----------------------------------
+PT="$TMP/pt"
+mkdir -p "$PT/sub"
+cat > "$PT/good_test.por" <<'EOF'
+assert(1 + 1 == 2, "math still works").
+print("noise from a passing test").
+EOF
+cat > "$PT/sub/also_test.por" <<'EOF'
+assert(len("abcd") == 4, "len works").
+EOF
+cat > "$PT/bad_test.por" <<'EOF'
+assert(2 + 2 == 5, "deliberate failure").
+EOF
+cat > "$PT/broken_test.por" <<'EOF'
+let x be
+EOF
+if $POR test "$PT" > "$TMP/pt.out" 2>&1; then pt_rc=0; else pt_rc=$?; fi
+if [ "$pt_rc" = 1 ] \
+   && grep -q "PASS.*good_test.por" "$TMP/pt.out" \
+   && grep -q "PASS.*sub/also_test.por" "$TMP/pt.out" \
+   && grep -q "FAIL.*bad_test.por.*\[run\]" "$TMP/pt.out" \
+   && grep -q "FAIL.*broken_test.por.*\[compile\]" "$TMP/pt.out" \
+   && grep -q "assertion failed: deliberate failure" "$TMP/pt.out" \
+   && grep -q "2 passed, 2 failed" "$TMP/pt.out"; then
+  pass=$((pass+1))
+else
+  echo "FAIL por-test: rc=$pt_rc"; cat "$TMP/pt.out"; fail=$((fail+1))
+fi
+# JSON report
+if $POR test "$PT" --json > "$TMP/pt.json" 2>/dev/null; then pt_rc=0; else pt_rc=$?; fi
+if [ "$pt_rc" = 1 ] \
+   && grep -q '"status": "fail"' "$TMP/pt.json" \
+   && grep -q '"stage": "compile"' "$TMP/pt.json" \
+   && grep -q '"passed": 2' "$TMP/pt.json" \
+   && grep -q '"failed": 2' "$TMP/pt.json"; then
+  pass=$((pass+1))
+else
+  echo "FAIL por-test-json: rc=$pt_rc"; cat "$TMP/pt.json"; fail=$((fail+1))
+fi
+# a suite with only passing tests exits 0
+PTOK="$TMP/ptok"
+mkdir -p "$PTOK"
+cp "$PT/good_test.por" "$PT/sub/also_test.por" "$PTOK/"
+if $POR test "$PTOK" > "$TMP/ptok.out" 2>&1 \
+   && grep -q "2 passed, 0 failed" "$TMP/ptok.out"; then
+  pass=$((pass+1))
+else
+  echo "FAIL por-test-pass: "; cat "$TMP/ptok.out"; fail=$((fail+1))
+fi
+# no tests found -> exit 2
+PTNONE="$TMP/ptnone"
+mkdir -p "$PTNONE"
+if $POR test "$PTNONE" >/dev/null 2>&1; then
+  echo "FAIL por-test-none: expected exit 2"; fail=$((fail+1))
+else
+  pass=$((pass+1))
+fi
+
 # --- GC stress: collect on every allocation (root tracking) -------------
 cat > "$TMP/gcstress.por" <<'EOF'
 use Collections.

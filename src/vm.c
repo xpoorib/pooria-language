@@ -936,7 +936,7 @@ static int run(VM *vm) {
         }
       }
       if (!handled) {
-        print_trace(vm, stderr);
+        if (!vm->no_trace) print_trace(vm, stderr);
         return -1;
       }
     }
@@ -1062,7 +1062,7 @@ static int run_init(VM *vm, int module_idx, int proto_idx, char **err) {
   push(vm, val_obj((Obj *)cl));
   setup_frame(vm, vm->top - 1, cl);
   if (vm->has_error) {
-    print_trace(vm, stderr);
+    if (!vm->no_trace) print_trace(vm, stderr);
     *err = vm_value_string(vm, vm->error_val);
     return -1;
   }

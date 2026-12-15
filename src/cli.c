@@ -1,5 +1,6 @@
 /* The `por` command-line compiler and runner. */
 
+#include "cmd_test.h"
 #include "compile.h"
 #include "cmd_pkg.h"
 #include "vm.h"
@@ -215,6 +216,7 @@ static void usage(FILE *out) {
     "  por build <file.por> [-o out.pbc]\n"
     "                           compile to a .pbc bytecode file\n"
     "  por check <file.por>     parse, analyze and verify without running\n"
+    "  por test [paths...]      run *_test.por programs (see --help)\n"
     "  por dis <file>           disassemble a .por or .pbc file\n"
     "  por repl                 start the interactive REPL\n"
     "  por <file.por>           shorthand for 'por run'\n"
@@ -300,8 +302,8 @@ int main(int argc, char **argv) {
   if (strcmp(cmd, "verify") == 0) return cmd_verify(argc - 2, argv + 2);
   if (strcmp(cmd, "publish") == 0) return cmd_publish(argc - 2, argv + 2);
   if (strcmp(cmd, "validate") == 0) return cmd_validate(argc - 2, argv + 2);
-  if (strcmp(cmd, "fmt") == 0 || strcmp(cmd, "test") == 0 ||
-      strcmp(cmd, "pkg") == 0 || strcmp(cmd, "dbg") == 0 ||
+  if (strcmp(cmd, "test") == 0) return cmd_test(argc - 2, argv + 2);
+  if (strcmp(cmd, "pkg") == 0 || strcmp(cmd, "dbg") == 0 ||
       strcmp(cmd, "lsp") == 0 || strcmp(cmd, "lint") == 0 ||
       strcmp(cmd, "doc") == 0 || strcmp(cmd, "clean") == 0) {
     fprintf(stderr, "por %s: not available in this release (see ROADMAP.md)\n", cmd);

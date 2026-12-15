@@ -22,7 +22,8 @@ LDFLAGS ?= -lm
 CORE_SRC = src/common.c src/source.c src/lexer.c src/type.c src/parser.c \
            src/sema.c src/codegen.c src/lower.c src/bc.c \
            src/format.c src/verify.c src/value.c src/gc.c src/vm.c \
-           src/natives.c src/stdlib_gen.c src/compile.c src/disasm.c
+           src/natives.c src/stdlib_gen.c src/compile.c src/disasm.c \
+           src/cmd_test.c
 
 CLI_SRC  = src/cli.c src/repl.c
 
