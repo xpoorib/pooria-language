@@ -359,8 +359,8 @@ static void test_sema_ok(void) {
     "let l as List[Int] be [].\n",
     "let m as Map[Text, Num] be { \"a\": 1, \"b\": 2.5 }.\n",
     /* spec 5.3: arithmetic/comparison through Any (static side) */
-    "let a as Any be 1.\nlet b be a + 2.5.\nlet c be a * 3.\n"
-    "let d be a < 10.\n",
+    "let a as Any be 1.\nlet b be a + 2.5.\nlet c be a * 3.\n",
+    "let a as Any be 1.\nlet d be a < 10.\n",
     "let e be 1 / 0.\n",                /* arithmetic type-wise fine */
     "fix PI be 3.\n",
     "let b be not (1 < 2) and true or false.\n",
@@ -1104,27 +1104,33 @@ static void test_fs_normalize(void) {
   }
 }
 
+/* Unbuffered progress: if a platform crashes mid-suite, the last
+ * "run <test>" line in CI annotations names the culprit (stdout would
+ * otherwise be lost in the stdio buffer on abort). */
+#define RUN(t) do { printf("run %s\n", #t); fflush(stdout); t(); } while (0)
+
 int main(void) {
-  test_lex_basic();
-  test_lex_dot_rules();
-  test_lex_strings();
-  test_lex_keywords();
-  test_parse_program();
-  test_parse_expressions();
-  test_parse_errors();
-  test_parse_multi_error();
-  test_parse_control();
-  test_pbc_negative();
-  test_runtime_hardening();
-  test_repl_session_bounded();
-  test_sema_ok();  test_fmt();
-  test_sema_errors();
-  test_sema_closures();
-  test_type_compat();
-  test_fs_io_safety();
-  test_fs_normalize();
-  test_net_tcp();
-  test_http_client();
+  setvbuf(stdout, NULL, _IONBF, 0);
+  RUN(test_lex_basic);
+  RUN(test_lex_dot_rules);
+  RUN(test_lex_strings);
+  RUN(test_lex_keywords);
+  RUN(test_parse_program);
+  RUN(test_parse_expressions);
+  RUN(test_parse_errors);
+  RUN(test_parse_multi_error);
+  RUN(test_parse_control);
+  RUN(test_pbc_negative);
+  RUN(test_runtime_hardening);
+  RUN(test_repl_session_bounded);
+  RUN(test_sema_ok);  RUN(test_fmt);
+  RUN(test_sema_errors);
+  RUN(test_sema_closures);
+  RUN(test_type_compat);
+  RUN(test_fs_io_safety);
+  RUN(test_fs_normalize);
+  RUN(test_net_tcp);
+  RUN(test_http_client);
   printf("unit: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }
