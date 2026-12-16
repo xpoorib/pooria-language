@@ -16,6 +16,7 @@ and none should be inferred from the existence of these targets.
 | `json`     | raw JSON parser                                      | text           |
 | `zip`      | zip central-directory/entry parsing + `zip_path_safe`| binary         |
 | `manifest` | `pooria.json` parse + validation                     | text           |
+| `binrec` | CRC-32, strict base64, v1 record header bounds, fixed-width int decode | binary         |
 
 All inputs are capped at `FUZZ_MAX_INPUT` (8 KiB). Each driver iteration
 has a 2 s alarm (a hang is a finding) and the standalone driver bounds
@@ -33,7 +34,7 @@ an explicitly incomplete area, not a solved one.
 ## Running
 
 ```sh
-make fuzz-smoke        # standalone gcc driver, all 7 targets, ~seconds
+make fuzz-smoke        # standalone gcc driver, all 8 targets, ~seconds
 make fuzz-smoke-asan   # same under -fsanitize=address,undefined
 bash fuzz/libfuzzer.sh # Clang libFuzzer + ASan/UBSan (CI job "fuzz")
 ```

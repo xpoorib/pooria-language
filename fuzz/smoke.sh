@@ -56,5 +56,6 @@ run_target pbc     fuzz/corpus/pbc
 run_target json    fuzz/corpus/json
 run_target zip     fuzz/corpus/zip
 run_target manifest fuzz/corpus/manifest
+run_target binrec   fuzz/corpus/binrec
 
 exit $fail
