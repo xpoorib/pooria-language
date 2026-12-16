@@ -1134,7 +1134,8 @@ Web.get/post/put/patch/del(app, pattern, handler) as Map
 Web.middleware(app, mw) as Map        # mw(req, next) -> response
 Web.mount_static(app, prefix, dir) as Map
 Web.serve(app, host, port) as Void    # blocks; prints the bound port
-Web.route/match_route/allow_header ...
+Web.match_route(app, path, method)   # exact method wins; else first
+                                    # path match carries "allow" (405)
 ```
 
 - Routing matches percent-decoded segments in registration order;
@@ -1210,6 +1211,8 @@ DB.close(db as Db) as Void         # flush, release lock
 DB.put(db, key, val) as Bool       # val: List[Int] bytes
 DB.get(db, key) as List[Any]       # [1, value] | [0, []] | [-1, []] corrupt
 DB.delete(db, key) as Bool
+DB.keys(db) as List[Any]           # every key, sorted (committed index;
+                                   # in-transaction puts not yet visible)
 DB.begin/commit/rollback(db) as Void
 DB.integrity(db) as List[Any]      # [ok_pages, bad_pages]
 DB.last_recovery as Int            # page images replayed by the last open()
@@ -1226,6 +1229,9 @@ DB.make_record/record_ok/record_value   # record format v1 helpers
   images live in memory; `commit` makes the WAL durable first, then
   applies the index, then writes pages durably (redo order);
   `rollback` discards them. Calls outside a transaction raise.
+- **Update/delete**: both rebuild the affected page (§12.14 page
+  format) and re-point the index entries of every record the
+  rebuild moves, so sibling keys on the same page stay reachable.
 - **Recovery**: `open` replays committed WAL images (idempotent
   redo), truncates a torn tail, and checkpoints the log to empty;
   the replayed count is exposed as `DB.last_recovery`.

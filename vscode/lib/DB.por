@@ -634,6 +634,32 @@ function idx_apply(db as Db) as Void
   set db.idx_ops to [].
 end
 
+# All keys currently in the committed index (bucket order, sorted
+# for determinism). Reads the index file directly: keys stashed by
+# an open transaction are not visible until commit (same semantics
+# as get for in-transaction puts).
+function keys(db as Db) as List[Any]
+  let out as List[Any] be [].
+  let h be Binary.open(db.idx_path, "read").
+  let b as Int be 1.
+  while b <= IDX_BUCKETS do
+    let p be store_read_idx(h, b).
+    let n as Int be page_count(p).
+    let i as Int be 0.
+    while i < n do
+      let rec be page_get(p, i).
+      if len(rec) >= 2 then
+        let klen as Int be u16(rec, 0).
+        Collections.push(out, Binary.bytes_str(slice(rec, 2, klen))).
+      end
+      set i to i + 1.
+    end
+    set b to b + 1.
+  end
+  Binary.close(h).
+  return Collections.sort(out).
+end
+
 function begin(db as Db) as Void
   if db.tx_open then
     raise "transaction already open".
@@ -725,6 +751,23 @@ function record_value(r as List[Any]) as List[Any]
 end
 
 # Store a record: replace in place, else first-fit page, else alloc.
+# The key of a stored data record (layout: ver, klen, vlen, key...).
+function record_key(r as List[Any]) as Text
+  return Binary.bytes_str(slice(r, 5, u16(r, 1))).
+end
+
+# page_delete rebuilds the page without the deleted record, so every
+# record that was AFTER the hole shifts down one slot. Their index
+# entries still point at the old slots - re-point them. Call after
+# page_delete, before page_add (which appends at the end).
+function reindex_shift(db as Db, p as List[Any], no as Int, from_slot as Int, n_before as Int) as Void
+  let j as Int be from_slot.
+  while j < n_before - 1 do
+    idx_touch(db, 1, record_key(page_get(p, j)), no, j).
+    set j to j + 1.
+  end
+end
+
 function put(db as Db, key as Text, val as List[Any]) as Bool
   let rec be make_record(key, val).
   let loc be idx_get(db.idx_path, key).
@@ -732,7 +775,9 @@ function put(db as Db, key as Text, val as List[Any]) as Bool
     let no as Int be Conversion.expect_int(loc[0]).
     let slot as Int be Conversion.expect_int(loc[1]).
     let p be get_page(db, no).
+    let n_before as Int be page_count(p).
     page_delete(p, slot).
+    reindex_shift(db, p, no, slot, n_before).
     if not page_add(p, rec) then
       return false.
     end
@@ -796,7 +841,9 @@ function delete(db as Db, key as Text) as Bool
   let no as Int be Conversion.expect_int(loc[0]).
   let slot as Int be Conversion.expect_int(loc[1]).
   let p be get_page(db, no).
+  let n_before as Int be page_count(p).
   page_delete(p, slot).
+  reindex_shift(db, p, no, slot, n_before).
   page_seal(p).
   put_page(db, no, p).
   idx_touch(db, 2, key, 0, 0).

@@ -256,11 +256,13 @@ function mount_static(a as Map[Any, Any], prefix as Text, dir as Text) as Map[An
   return a.
 end
 
-# Find the first route whose PATH matches (any method). Returns
-# {"route": Map, "params": Map[Text, Text]} or {} when none.
-function match_route(a as Map[Any, Any], path as Text) as Map[Any, Any]
+# Find a route for path+method. Exact method matches win; otherwise
+# the first PATH match is reported with "allow" (for 405). Returns
+# {} when no route matches the path at all.
+function match_route(a as Map[Any, Any], path as Text, method as Text) as Map[Any, Any]
   let segs as List[Any] be split_path(path).
   let routes as List[Any] be Conversion.expect_list(a["routes"]).
+  let fallback as Map[Any, Any] be {}.
   for r in routes do
     let rt as Map[Any, Any] be Conversion.expect_map(r).
     let psegs as List[Any] be Conversion.expect_list(rt["segs"]).
@@ -279,21 +281,16 @@ function match_route(a as Map[Any, Any], path as Text) as Map[Any, Any]
         set i to i + 1.
       end
       if matched then
-        return {"route": rt, "params": params}.
+        if Conversion.expect_text(rt["method"]) == method then
+          return {"route": rt, "params": params}.
+        end
+        if len(fallback) == 0 then
+          set fallback to {"route": rt, "params": params, "allow": Conversion.expect_text(rt["method"])}.
+        end
       end
     end
   end
-  let none as Map[Any, Any] be {}.
-  return none.
-end
-
-function allow_header(a as Map[Any, Any], path as Text) as Text
-  let m be match_route(a, path).
-  if len(m) == 0 then
-    return "".
-  end
-  let rt as Map[Any, Any] be Conversion.expect_map(m["route"]).
-  return Conversion.expect_text(rt["method"]).
+  return fallback.
 end
 
 # ---- responses -----------------------------------------------------------
@@ -620,32 +617,31 @@ end
 # Dispatch one parsed request: middleware chain + route, else static,
 # else 404/405.
 function dispatch(a as Map[Any, Any], req as Request) as Map[Any, Any]
-  let m be match_route(a, req.path).
+  let m be match_route(a, req.path, req.method).
   if len(m) > 0 then
-    let rt as Map[Any, Any] be Conversion.expect_map(m["route"]).
-    let route_method as Text be Conversion.expect_text(rt["method"]).
-    if route_method == req.method then
-      let params as Map[Text, Text] be {}.
-      let raw_params as Map[Any, Any] be Conversion.expect_map(m["params"]).
-      for k in Collections.keys(raw_params) do
-        set params[Conversion.expect_text(k)] to Conversion.expect_text(raw_params[k]).
-      end
-      let typed be Request {
-        method: req.method,
-        path: req.path,
-        query: req.query,
-        params: params,
-        headers: req.headers,
-        body: req.body
-      }.
-      let handler as Func be Conversion.expect_func(rt["handler"]).
-      let mws as List[Any] be Conversion.expect_list(a["middleware"]).
-      let out as Map[Any, Any] be run_chain(mws, 0, handler, typed).
-      return out.
+    if Collections.has(m, "allow") then
+      let r405 be response(405, "method not allowed").
+      set r405 to add_header(r405, "allow", Conversion.expect_text(m["allow"])).
+      return r405.
     end
-    let r405 be response(405, "method not allowed").
-    set r405 to add_header(r405, "allow", allow_header(a, req.path)).
-    return r405.
+    let rt as Map[Any, Any] be Conversion.expect_map(m["route"]).
+    let params as Map[Text, Text] be {}.
+    let raw_params as Map[Any, Any] be Conversion.expect_map(m["params"]).
+    for k in Collections.keys(raw_params) do
+      set params[Conversion.expect_text(k)] to Conversion.expect_text(raw_params[k]).
+    end
+    let typed be Request {
+      method: req.method,
+      path: req.path,
+      query: req.query,
+      params: params,
+      headers: req.headers,
+      body: req.body
+    }.
+    let handler as Func be Conversion.expect_func(rt["handler"]).
+    let mws as List[Any] be Conversion.expect_list(a["middleware"]).
+    let out as Map[Any, Any] be run_chain(mws, 0, handler, typed).
+    return out.
   end
   let s be static_file(a, req.path).
   if len(s) > 0 then
@@ -696,7 +692,7 @@ function handle_conn(a as Map[Any, Any], sock as Int) as Void
   attempt
     set wire to format_response(resp).
   rescue e as Error
-    set wire to format_response(internal_error("bad response")).
+      set wire to format_response(internal_error("bad response")).
   end
   attempt
     Net.tcp_send(sock, wire).

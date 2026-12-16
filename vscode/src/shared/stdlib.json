@@ -2518,6 +2518,19 @@
           "ret": "Void"
         },
         {
+          "name": "keys",
+          "kind": "function",
+          "detail": "function keys(db as Db) as List[Any]",
+          "doc": "All keys currently in the committed index (bucket order, sorted\nfor determinism). Reads the index file directly: keys stashed by\nan open transaction are not visible until commit (same semantics\nas get for in-transaction puts).",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
           "name": "begin",
           "kind": "function",
           "detail": "function begin(db as Db) as Void",
@@ -2601,10 +2614,51 @@
           "ret": "List[Any]"
         },
         {
+          "name": "record_key",
+          "kind": "function",
+          "detail": "function record_key(r as List[Any]) as Text",
+          "doc": "Store a record: replace in place, else first-fit page, else alloc.\nThe key of a stored data record (layout: ver, klen, vlen, key...).",
+          "params": [
+            {
+              "name": "r",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "reindex_shift",
+          "kind": "function",
+          "detail": "function reindex_shift(db as Db, p as List[Any], no as Int, from_slot as Int, n_before as Int) as Void",
+          "doc": "page_delete rebuilds the page without the deleted record, so every\nrecord that was AFTER the hole shifts down one slot. Their index\nentries still point at the old slots - re-point them. Call after\npage_delete, before page_add (which appends at the end).",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            },
+            {
+              "name": "p",
+              "type": "List[Any]"
+            },
+            {
+              "name": "no",
+              "type": "Int"
+            },
+            {
+              "name": "from_slot",
+              "type": "Int"
+            },
+            {
+              "name": "n_before",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
           "name": "put",
           "kind": "function",
           "detail": "function put(db as Db, key as Text, val as List[Any]) as Bool",
-          "doc": "Store a record: replace in place, else first-fit page, else alloc.",
           "params": [
             {
               "name": "db",
@@ -4931,8 +4985,8 @@
         {
           "name": "match_route",
           "kind": "function",
-          "detail": "function match_route(a as Map[Any,Any], path as Text) as Map[Any,Any]",
-          "doc": "Find the first route whose PATH matches (any method). Returns\n{\"route\": Map, \"params\": Map[Text, Text]} or {} when none.",
+          "detail": "function match_route(a as Map[Any,Any], path as Text, method as Text) as Map[Any,Any]",
+          "doc": "Find a route for path+method. Exact method matches win; otherwise\nthe first PATH match is reported with \"allow\" (for 405). Returns\n{} when no route matches the path at all.",
           "params": [
             {
               "name": "a",
@@ -4940,26 +4994,14 @@
             },
             {
               "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "method",
               "type": "Text"
             }
           ],
           "ret": "Map[Any,Any]"
-        },
-        {
-          "name": "allow_header",
-          "kind": "function",
-          "detail": "function allow_header(a as Map[Any,Any], path as Text) as Text",
-          "params": [
-            {
-              "name": "a",
-              "type": "Map[Any,Any]"
-            },
-            {
-              "name": "path",
-              "type": "Text"
-            }
-          ],
-          "ret": "Text"
         },
         {
           "name": "response",

@@ -136,6 +136,8 @@ static Binding *bind_add(Sema *s, const char *name) {
   }
   Binding *b = &sc->binds[sc->n++];
   memset(b, 0, sizeof *b);
+  b->param_idx = -1; /* 0 is a valid param index - memset is not */
+  b->slot = -1;
   b->name = arena_strdup(A(s), name);
   return b;
 }

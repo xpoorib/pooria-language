@@ -540,6 +540,17 @@ let rq be Req { path: "/" }.
 print("first=" + to_text(chain(mws, 0, h, rq))).
 let mws2 as List[Any] be [1].
 print("second=" + to_text(chain(mws2, 0, h, rq))).'
+run_ok "7 capture param-local box" "*y"   'function mk(origin as Text) as Func
+  let o as Text be origin.
+  if o == "" then
+    set o to "*".
+  end
+  return function(x as Text) as Text
+    return o + x.
+  end.
+end
+let f be mk("").
+print(f("y")).'
 run_ok "7 capture order locals" "20"   'use Conversion.
 function f() as Int
   let x as Int be 10.
@@ -583,17 +594,25 @@ let a be Web.app().
 Web.get(a, "/items/:id", function(req as Request) as Map[Any, Any]
   return Web.text(req.params["id"]).
 end).
-let m be Web.match_route(a, "/items/42").
+let m be Web.match_route(a, "/items/42", "GET").
 let rt as Map[Any, Any] be Conversion.expect_map(m["route"]).
 let params as Map[Any, Any] be Conversion.expect_map(m["params"]).
 print(Conversion.expect_text(params["id"]) + " " + Conversion.expect_text(rt["method"])).'
+run_ok "12.12 method miss allow" "405 POST"   'use Web.
+use Conversion.
+let a be Web.app().
+Web.post(a, "/x", function(req as Request) as Map[Any, Any]
+  return Web.text("ok").
+end).
+let m be Web.match_route(a, "/x", "GET").
+print(to_text(Conversion.expect_int(Web.response(405, "")["status"])) + " " + Conversion.expect_text(m["allow"])).'
 run_ok "12.12 method miss" "0"   'use Web.
 use Conversion.
 let a be Web.app().
 Web.get(a, "/x", function(req as Request) as Map[Any, Any]
   return Web.text("ok").
 end).
-let m be Web.match_route(a, "/y").
+let m be Web.match_route(a, "/y", "GET").
 print(to_text(len(m))).'
 
 # --- 12.13 API ----------------------------------------------------------
@@ -717,6 +736,22 @@ if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
 let a be DB.open(path).
 let b be DB.open(path).
 DB.close(a).'
+run_ok "12.14 siblings survive update and delete" $'va vc\nva vc\n2'   'use DB.
+use Binary.
+use Conversion.
+use Files.
+let path as Text be Files.join(Files.temp_dir(), "db_sib.db").
+let db be DB.open(path).
+DB.put(db, "a", Binary.str_bytes("va")).
+DB.put(db, "b", Binary.str_bytes("vb")).
+DB.put(db, "c", Binary.str_bytes("vc")).
+DB.put(db, "b", Binary.str_bytes("vb2")).
+print(Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "a")[1]))) + " " + Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "c")[1])))).
+DB.delete(db, "b").
+print(Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "a")[1]))) + " " + Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "c")[1])))).
+print(to_text(len(DB.keys(db)))).
+DB.close(db).
+Files.remove(path).'
 fault_msg "12.14 tx guards" "no open transaction"   'use DB.
 use Files.
 let path as Text be Files.join(Files.temp_dir(), "spec-db-guard").
