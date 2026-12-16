@@ -11,6 +11,11 @@ Run it:
 por run examples/database-readiness/demo.por
 ```
 
+The cross-process persistence proof runs via `tests/integration.sh`
+(`db-persist-write` then `db-persist-read`), and the whole directory
+is gated by `tests/examples.sh` (every file must type-check; the demo
+must print `ALL OK`).
+
 ## What it proves (all executable, asserted by `tests/integration.sh`)
 
 | # | Capability | Where |
@@ -18,7 +23,8 @@ por run examples/database-readiness/demo.por
 | 1 | Binary database file creation (header page + CRC) | `store.por` |
 | 2 | Page creation and reading (4096-byte slotted pages) | `page.por` |
 | 3 | Record serialization/deserialization (length-prefixed + CRC) | `db.por` `make_record`/`record_ok` |
-| 4 | Persistent key-value storage surviving process restart | `db.por` `put`/`get`, demo steps 4 |
+| 4 | Persistent key-value storage surviving process restart | `db.por` `put`/`get`, demo step 4 |
+| 4b | **Separate-process** reopen + recovery (write in one `por run`, read in another) | `persist_write.por` → `persist_read.por`, integration `db-persist-*` |
 | 5 | Basic index (64-bucket hash → page/slot) | `index.por` |
 | 6 | Transaction commit and rollback (buffered pages + stashed index ops) | `db.por` `begin`/`commit`/`rollback` |
 | 7 | Recovery-oriented WAL records (redo committed, drop torn tail) | `wal.por`, `db.por` `recover` |
@@ -29,7 +35,10 @@ por run examples/database-readiness/demo.por
 - **Pages**: 4096 bytes; header (magic, page no, slot count, record
   area end), slot directory growing up, records packed from the end,
   CRC-32 over the first 4092 bytes.
-- **Records**: `[klen u16][vlen u16][key][value][crc32]`.
+- **Records (format v1)**: `[version u8=1][klen u16][vlen u16]
+  [key][value][crc32]`. `record_ok` rejects unknown versions,
+  length mismatches and CRC failures — malformed data returns a
+  controlled miss, never a partial read.
 - **Index**: separate file, 64 buckets, each bucket a slotted page;
   entries map key → (page, slot).
 - **WAL**: append-only, `[lsn][type][page_no][plen][payload][crc32]`

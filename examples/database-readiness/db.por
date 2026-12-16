@@ -156,26 +156,39 @@ function rollback(db as Db) as Void
   set db.tx_open to false.
 end
 
-# Record: [klen u16][vlen u16][key][value][crc32 of all prior]
+# Record format v1 (documented in README):
+#   [0]      version u8 (currently 1)
+#   [1..2]   key length u16
+#   [3..4]   value length u16
+#   [5..]    key bytes, value bytes
+#   [last 4] CRC-32 of every preceding byte
+let RECORD_VERSION as Int be 1.
+
 function make_record(key as Text, val as List[Any]) as List[Any]
   let kb be Binary.str_bytes(key).
   let r as List[Any] be [].
-  dbutil.append_all(r, dbutil.zeros(4)).
+  dbutil.append_all(r, dbutil.zeros(5)).
   dbutil.append_all(r, kb).
   dbutil.append_all(r, val).
-  dbutil.set_u16(r, 0, len(kb)).
-  dbutil.set_u16(r, 2, len(val)).
+  set r[0] to RECORD_VERSION.
+  dbutil.set_u16(r, 1, len(kb)).
+  dbutil.set_u16(r, 3, len(val)).
   dbutil.append_all(r, Binary.encode_int(dbutil.crc(r), 4, false, true)).
   return r.
 end
 
+# Structural + version + CRC validation. Unknown versions and any
+# malformation return false - never a partial/trusted read.
 function record_ok(r as List[Any]) as Bool
-  if len(r) < 8 then
+  if len(r) < 9 then
     return false.
   end
-  let klen as Int be dbutil.u16(r, 0).
-  let vlen as Int be dbutil.u16(r, 2).
-  if len(r) != 4 + klen + vlen + 4 then
+  if r[0] != RECORD_VERSION then
+    return false.
+  end
+  let klen as Int be dbutil.u16(r, 1).
+  let vlen as Int be dbutil.u16(r, 3).
+  if len(r) != 5 + klen + vlen + 4 then
     return false.
   end
   let want as Int be dbutil.u32(r, len(r) - 4).
@@ -183,9 +196,9 @@ function record_ok(r as List[Any]) as Bool
 end
 
 function record_value(r as List[Any]) as List[Any]
-  let klen as Int be dbutil.u16(r, 0).
-  let vlen as Int be dbutil.u16(r, 2).
-  return dbutil.slice(r, 4 + klen, vlen).
+  let klen as Int be dbutil.u16(r, 1).
+  let vlen as Int be dbutil.u16(r, 3).
+  return dbutil.slice(r, 5 + klen, vlen).
 end
 
 # Store a record: replace in place, else first-fit page, else alloc.

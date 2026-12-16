@@ -1208,6 +1208,31 @@ static void test_binio(void) {
   remove(p);
 }
 
+static void test_fs_temp_absolute(void) {
+  /* relative TMPDIR must not produce a relative temp path (regression:
+   * demo runs scattered pooria-tmp-* dirs into the working tree) */
+#ifdef _WIN32
+  _putenv_s("TMPDIR", ".");
+#else
+  setenv("TMPDIR", ".", 1);
+#endif
+  char *p = fs_temp_dir();
+  int abs_ok = p && (p[0] == '/' ||
+                     (((p[0] >= 'A' && p[0] <= 'Z') ||
+                       (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':'));
+  CHECK(abs_ok, "fs_temp_dir absolute with relative TMPDIR: %s", p ? p : "(null)");
+  if (p) {
+    /* cleanup the directory we just made */
+    fs_rmdir(p, NULL);
+    free(p);
+  }
+#ifdef _WIN32
+  _putenv_s("TMPDIR", "");
+#else
+  unsetenv("TMPDIR");
+#endif
+}
+
 static void test_bin_b64(void) {
   /* RFC 4648 section 10 vectors */
   static const struct { const char *plain; const char *b64; } v[] = {
@@ -1310,6 +1335,7 @@ int main(void) {
   RUN(test_fs_io_safety);
   RUN(test_binio);
   RUN(test_bin_b64);
+  RUN(test_fs_temp_absolute);
   RUN(test_fs_normalize);
   RUN(test_net_tcp);
   RUN(test_http_client);

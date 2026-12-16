@@ -1080,5 +1080,10 @@ let x be Binary.slice([1, 2, 3], 2, 9).
 EOF
 check "buffers-slice-range" 1 "(ignore)" $POR run "$TMP/bufbad2.por"
 
+# --- database persistence across PROCESSES -----------------------------
+export POR_DB_TMP="$TMP"
+check "db-persist-write" 0 "wrote 3 records" $POR run examples/database-readiness/persist_write.por
+check "db-persist-read" 0 "$(printf 'alpha=first record\nbeta=second record\ngamma=tx record\nintegrity ok=2 bad=0\nALL OK')" $POR run examples/database-readiness/persist_read.por
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
