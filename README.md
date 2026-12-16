@@ -66,10 +66,10 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 | `.pbc` file format | ✅ CRC32-protected, verified on load |
 | Custom VM | ✅ frames, cells/upvalues, try/unwind, overflow guards |
 | Runtime values + GC | ✅ tagged values, mark-sweep collector |
-| Standard library | ✅ Core/Math/Strings/Collections/IO/Files/Time (`lib/*.por`, embedded) |
+| Standard library | ✅ 15 modules (`lib/*.por`, embedded): IO, Files, Strings, Collections, Conversion, Math, Time, JSON, Binary, Encoding, Net, HTTP + the application stack **Web / API / DB** |
 | CLI (`por`) + REPL | ✅ |
 | Package manager | ✅ `init/install/remove/update/list/search/info/verify/publish/validate`, lockfile, SHA-256 integrity, offline cache, local+remote registries |
-| Automated tests | ✅ 453 language unit + 149 package unit checks; 41 integration + 69 package-manager E2E + 10 examples tests; 7-target fuzz smoke |
+| Automated tests | ✅ 659 language unit + 149 package unit checks; 112 integration + 69 package-manager E2E + 21 examples + 124 spec tests; 8-target fuzz smoke |
 | Platforms | ✅ Linux (Ubuntu) + Windows (MSYS2 UCRT64/MinGW-w64) — both green in CI on every push; macOS expected (POSIX paths) but untested; MSVC not supported |
 | VS Code extension | ✅ syntax grammar, diagnostics, completion, hover, go-to-definition/references, snippets — 89 tests, own CI job |
 | Standalone LSP (`por lsp`), debugger, language-level networking | ❌ not yet (see ROADMAP.md) |
@@ -80,10 +80,33 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 - `examples/fizzbuzz.por` — control flow
 - `examples/wordcount.por` — strings, maps, sorting
 - `examples/stats.por` — functions, lists, `Int → Num` widening
+- `examples/framework-readiness/` — Web framework proof (spec §12.12)
+- `examples/database-readiness/` — storage engine proof (spec §12.14)
+- `examples/api-readiness/` — full JSON CRUD API on Web + API + DB
 
 ```sh
 ./por run examples/wordcount.por
 ```
+
+## The application stack
+
+POORIA ships its own **framework + REST layer + database** — a web
+service runs with no Node, Python, or external server:
+
+```sh
+./por run examples/api-readiness/server.por
+# listening on http://127.0.0.1:<port>
+```
+
+| layer | module | guide |
+|---|---|---|
+| HTTP server (routing, middleware, static) | `Web` | [docs/FRAMEWORK.md](docs/FRAMEWORK.md) |
+| JSON REST envelopes + validation | `API` | [docs/API.md](docs/API.md) |
+| Persistent key-value DB (pages, index, WAL, tx, file lock) | `DB` | [docs/DATABASE.md](docs/DATABASE.md) |
+
+Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**.
+All three layers are exercised end-to-end by `api-crud` in
+`tests/integration.sh`.
 
 ## Testing
 
@@ -125,6 +148,8 @@ docs/             architecture notes, roadmap
 
 ## Documentation
 
+- **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)** — build, hello
+  world, syntax in 30 seconds, stdlib map.
 - **[docs/language-spec.md](docs/language-spec.md)** — the language:
   grammar, types, semantics, stdlib surface, compatibility policy.
 - **[docs/architecture.md](docs/architecture.md)** — how the compiler and VM
@@ -145,6 +170,8 @@ docs/             architecture notes, roadmap
 - **[docs/FRAMEWORK_COMPATIBILITY.md](docs/FRAMEWORK_COMPATIBILITY.md)** —
   15 framework capabilities with API, coverage, limits, and a verified
   POORIA example each.
+- **Stack guides**: [Web framework](docs/FRAMEWORK.md) ·
+  [REST API layer](docs/API.md) · [Database](docs/DATABASE.md).
 - **Subsystem guides**: [JSON](docs/JSON.md) ·
   [Filesystem](docs/FILESYSTEM.md) · [Networking](docs/NETWORKING.md) ·
   [Developer tooling](docs/DEVELOPER_TOOLING.md) — plus the honest

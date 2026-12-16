@@ -591,3 +591,55 @@ run the integration suite with `bash`.
   segfault (spec case rc=139 → fixed NULL-safe `bin_bytes_list`);
   base64 strictness ordering (test inputs adjusted to hit the
   intended checks).
+
+---
+
+## Session log — 2026-12-13 (application stack: Web + API + DB + api-readiness + DX)
+
+**Status: IN PROGRESS → PR #18 refreshed pending; owner merges.**
+
+- **Shipped this session (branch `arena/e7904d41-pooria-language`,
+  commits `dd0d1a8` → HEAD):**
+  - **`fix(sema) dd0d1a8`** — closure cell-capture order: matched
+    routes 500'd (cell loaded before capture marked it); Binding
+    use tracking + retroactive boxing.
+  - **`lib/Web.por 407b14c`** (spec §12.12) — routing `:params`,
+    middleware, static, response helpers, CORS, limits
+    16KB/1MB/5s → 431/413/408; live `web-live-roundtrip` test.
+  - **`lib/API.por 3cf4825`** (spec §12.13) — envelopes, body
+    validation, `API.errors()` middleware (kind `json`/`API: ` →
+    400, else 500), path/query helpers.
+  - **`fix(sema,db,web) e3252ad`** — three defects found by building
+    the API example: (1) `Binding.param_idx` left 0 by memset →
+    captured locals double-boxed (Cell leaks; CORS pattern);
+    (2) `page_delete` page rebuild shifted records without
+    re-pointing index entries → update/delete corrupted sibling
+    keys; (3) `match_route` ignored the HTTP method → GET shadowed
+    POST (405+Allow now correct). Plus **`DB.keys()`** enumeration.
+  - **`feat(db) 6f9a751`** (spec §12.14) — `lib/DB.por` promoted
+    from examples/database-readiness (engine files deleted; proofs
+    remain, all `use DB.`); `open` = same-process registry guard +
+    exclusive `Files.lock(path+".lock", 2000)` (D1 `d7fdf6d`).
+  - **`feat(examples) df06fa8`** — `examples/api-readiness/` full
+    CRUD JSON API (health/list/create/read/replace/delete) on
+    Web+API+DB; `api-crud` integration asserts the exact 12-line
+    transcript against a background server + real HTTP client.
+  - **DX docs (this commit)** — `docs/GETTING_STARTED.md`,
+    `FRAMEWORK.md`, `API.md`, `DATABASE.md`; README stack section +
+    refreshed rows; CHANGELOG → Unreleased/PR #18 with the three
+    fixes; STATUS/FINAL_ROADMAP synced (15 modules, 366 symbols).
+- **Tests at HEAD**: unit 659/0 · pkg 149/0 · integration 112/112 ·
+  package 69/69 · examples 21/21 · spec 124/124 (§7 capture ×2 new,
+  §12.12 Web ×8, §12.13 API ×8, §12.14 DB ×6) · ASan 0 ·
+  fuzz-smoke 8/8 · VS Code 89 (15 modules/366 symbols).
+- **Known limitations (documented, not blockers)**: Web = HTTP/1.1
+  loopback-grade (no TLS/keep-alive/chunked, single-threaded); API =
+  envelopes only (no auth); DB = single-writer KV (no queries, no
+  in-process concurrency); api-readiness = dev-grade demo.
+- **Remaining next session**: refresh PR #18 body from measured
+  diff (`git diff --shortstat origin/main...HEAD`); owner merges;
+  optional follow-ups — `por doc` output for new modules, CLI
+  reference doc, macOS CI green check, bench the stack.
+- **Evidence**: this file; `docs/STATUS.md` test table; spec.sh,
+  integration.sh (`web-live-roundtrip`, `api-crud`, `db-persist-*`,
+  cross-process lock), examples.sh.
