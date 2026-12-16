@@ -972,6 +972,119 @@ HTTP.delete(url as Text) as Map[Any, Any]
   library default (30 s). Response bodies are capped at 64 MiB by
   default. For `file://` the timeout does not apply.
 
+### 12.10 Binary (`use Binary.`)
+
+`Binary` provides byte buffers, random-access binary files,
+fixed-width integer and floating-point encoding with explicit byte
+order, checksums, and hex conversion.
+
+**Byte values.** Binary data is a `List[Int]` whose elements are all
+in `0..255`. Every boundary validates this: passing a non-`Int`, a
+negative value, or a value above 255 raises a catchable fault naming
+the offending element. No API ever exposes raw memory.
+
+**File handles.** `Binary.open(path, mode)` returns an opaque `Int`
+handle. `mode` is one of:
+
+| Mode | Semantics |
+|---|---|
+| `"read"` | open existing file for reading only |
+| `"write"` | create or truncate, then read/write |
+| `"append"` | create if missing; **all** writes go to the end |
+| `"update"` | create if missing without truncating; read/write |
+
+Every operation validates the handle: a closed, unknown, or
+wrong-permission handle raises a catchable fault (`invalid handle`,
+`not open for reading`, `not open for writing`) — it never crashes
+and never touches freed memory. Opening a nonexistent file for
+`"read"` raises `io`. `mode` outside the four names is a fault.
+
+**Operations.** `size` (bytes, flushed first), `tell`, `seek(h, off,
+whence)` with `whence` `"start" | "current" | "end"` (negative
+absolute offsets are rejected), `read(h, n)` (up to `n` from the
+current position; fewer at EOF, empty at EOF), `read_at(h, off, n)`
+and `write_at(h, off, bytes)` which **preserve** the current
+position, `write(h, bytes)` (returns bytes written; a partial write
+faults), `truncate(h, size)` (grows with zero bytes; the position is
+clamped), `flush` (stdio buffer to OS) and `sync` (flush plus
+`fsync`/`_commit` — durable on supported filesystems).
+
+**Bounds.** Reads are limited to 4 MiB per call and writes to 64 MiB
+per call; larger requests fault instead of allocating. Handles are
+limited to 64 simultaneously open files.
+
+**Encoding.** `encode_int(value, width, signed, little)` — `width` is
+1, 2, 4 or 8 bytes; `signed` selects two's-complement interpretation;
+`little` selects little-endian (`false` = big-endian). Values that do
+not fit the requested width fault (no silent truncation). Unsigned
+width-8 values are limited to `0..2^63-1` because `Int` is signed
+64-bit. `decode_int(data, offset, width, signed, little)` reads
+exactly `width` bytes at `offset` and faults if the buffer is too
+small or (unsigned, width 8) if the value exceeds `Int`'s range.
+`encode_float(value, width, little)` / `decode_float(...)` — `width`
+4 (`f32`) or 8 (`f64`), IEEE 754; `f32` conversion follows IEEE
+rounding (precision and range may be lost — this is documented
+behavior, not truncation of the byte stream). Byte order is always
+explicit; host order is never assumed.
+
+**Checksums.** `crc32(data)` is CRC-32 (IEEE 802.3, reflected, poly
+`0xEDB88320`); `crc32(str_bytes("123456789"))` is `3421780262`
+(`0xCBF43926`). CRC-32 detects accidental corruption; it is **not**
+an authentication mechanism.
+
+**Text and hex.** `str_bytes(text)` returns the UTF-8 bytes;
+`bytes_str(data)` decodes strictly (faults on invalid UTF-8, overlong
+forms, surrogates, or code points above U+10FFFF);
+`to_hex(data)` produces lowercase hex; `from_hex(text)` requires even
+length and hex digits only (faults otherwise).
+
+**Buffers.** Byte buffers are ordinary `List[Int]` values whose
+elements are all in `0..255` (the design trade-off: POORIA has no
+separate opaque `Bytes` type — a managed list reuses the existing
+GC, indexing and equality semantics with zero new syntax; the cost
+is 16 bytes of `Value` per byte, which is acceptable at the bounded
+sizes below and documented rather than hidden). Operations:
+
+| Function | Semantics |
+|---|---|
+| `zeros(n)` | new buffer of `n` zero bytes (`n` in 0..16 Mi) |
+| `append(b, byte)` | validates `byte` 0..255, appends in place, returns `b` |
+| `slice(b, at, count)` | copy of a range; out-of-range faults (no wrap) |
+| `concat(a, b)` | new buffer; result capped at 16 Mi |
+| `copy(b)` | deep copy |
+| `equal(a, b)` | byte-wise equality (both sides fully validated) |
+| `compare(a, b)` | lexicographic −1/0/1; shorter is less on a common prefix |
+
+Every operation validates that its inputs are byte lists; a non-byte
+element faults naming the index. Buffers never expose pointers,
+never alias unsafely (`copy`/`slice`/`concat` return fresh lists),
+and are ordinary GC-managed objects.
+
+**Not in 0.1.** File locking (advisory locks are platform-specific
+and deferred), memory-mapped I/O, scatter/gather writes, and
+unsigned integers wider than `Int`.
+
+### 12.11 Encoding (`use Encoding.`)
+
+Codec module for text/bytes boundaries. Hex is re-exported here for
+discoverability; it also remains at `Binary.to_hex` / `Binary.from_hex`
+(identical semantics, spec 12.10).
+
+- `base64_encode(data)` — RFC 4648 with `=` padding, lowercase
+  output not applicable (standard alphabet `A-Za-z0-9+/`).
+- `base64_decode(text)` — **strict and canonical**: length must be a
+  multiple of 4, only alphabet characters, `=` only in the final
+  position (at most two), and surviving trailing bits must be zero.
+  Any violation raises a catchable fault naming the reason — no
+  lenient acceptance, no silent truncation. Decoding is
+  binary-safe (the result may contain any byte 0..255).
+- `hex_encode(data)` / `hex_decode(text)` — lowercase hex, strict
+  (even length, hex digits only).
+
+**Not in 0.1.** URL-safe base64 variants, Base32, compression, and
+any cryptographic hashing (see `docs/DATABASE_CONNECTIVITY.md` for
+the crypto position: no invented algorithms).
+
 ## 13. Compatibility policy
 
 **Before 1.0.** POORIA is pre-1.0: syntax, semantics, the standard

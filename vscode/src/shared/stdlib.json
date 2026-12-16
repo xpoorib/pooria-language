@@ -1,6 +1,918 @@
 {
   "modules": [
     {
+      "name": "Binary",
+      "bundled": "lib/Binary.por",
+      "symbols": [
+        {
+          "name": "bin_open",
+          "kind": "native",
+          "detail": "native bin_open(path as Text, mode as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "mode",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bin_close",
+          "kind": "native",
+          "detail": "native bin_close(h as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "bin_size",
+          "kind": "native",
+          "detail": "native bin_size(h as Int) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bin_tell",
+          "kind": "native",
+          "detail": "native bin_tell(h as Int) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bin_seek",
+          "kind": "native",
+          "detail": "native bin_seek(h as Int, offset as Int, whence as Text) as Void",
+          "doc": "whence: \"start\" | \"current\" | \"end\".",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "whence",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "bin_read",
+          "kind": "native",
+          "detail": "native bin_read(h as Int, count as Int) as List[Any]",
+          "doc": "Up to `count` bytes from the current position; empty list at EOF.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_read_at",
+          "kind": "native",
+          "detail": "native bin_read_at(h as Int, offset as Int, count as Int) as List[Any]",
+          "doc": "Read at an absolute offset without moving the current position.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_write",
+          "kind": "native",
+          "detail": "native bin_write(h as Int, data as List[Any]) as Int",
+          "doc": "Writes the whole list at the current position; returns bytes written.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bin_write_at",
+          "kind": "native",
+          "detail": "native bin_write_at(h as Int, offset as Int, data as List[Any]) as Int",
+          "doc": "Writes at an absolute offset without moving the current position.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bin_truncate",
+          "kind": "native",
+          "detail": "native bin_truncate(h as Int, size as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "size",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "bin_flush",
+          "kind": "native",
+          "detail": "native bin_flush(h as Int) as Void",
+          "doc": "flush: stdio buffer -> OS. sync: buffer -> OS -> disk (durable).",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "bin_sync",
+          "kind": "native",
+          "detail": "native bin_sync(h as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "bin_encode_int",
+          "kind": "native",
+          "detail": "native bin_encode_int(value as Int, width as Int, signed as Bool, little as Bool) as List[Any]",
+          "params": [
+            {
+              "name": "value",
+              "type": "Int"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "signed",
+              "type": "Bool"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_decode_int",
+          "kind": "native",
+          "detail": "native bin_decode_int(data as List[Any], offset as Int, width as Int, signed as Bool, little as Bool) as Int",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "signed",
+              "type": "Bool"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bin_encode_float",
+          "kind": "native",
+          "detail": "native bin_encode_float(value as Num, width as Int, little as Bool) as List[Any]",
+          "params": [
+            {
+              "name": "value",
+              "type": "Num"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_decode_float",
+          "kind": "native",
+          "detail": "native bin_decode_float(data as List[Any], offset as Int, width as Int, little as Bool) as Num",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "Num"
+        },
+        {
+          "name": "bin_crc32",
+          "kind": "native",
+          "detail": "native bin_crc32(data as List[Any]) as Int",
+          "doc": "CRC-32 (IEEE 802.3): crc32 of \"123456789\" is 3421780262 (0xCBF43926).",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bin_str_bytes",
+          "kind": "native",
+          "detail": "native bin_str_bytes(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_bytes_str",
+          "kind": "native",
+          "detail": "native bin_bytes_str(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "bin_to_hex",
+          "kind": "native",
+          "detail": "native bin_to_hex(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "bin_from_hex",
+          "kind": "native",
+          "detail": "native bin_from_hex(hex as Text) as List[Any]",
+          "params": [
+            {
+              "name": "hex",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_zeros",
+          "kind": "native",
+          "detail": "native bin_zeros(count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_slice",
+          "kind": "native",
+          "detail": "native bin_slice(data as List[Any], at as Int, count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "at",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_concat",
+          "kind": "native",
+          "detail": "native bin_concat(a as List[Any], b as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_append",
+          "kind": "native",
+          "detail": "native bin_append(data as List[Any], byte as Int) as List[Any]",
+          "doc": "Mutates and returns the same buffer.",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "byte",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_copy",
+          "kind": "native",
+          "detail": "native bin_copy(data as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_equal",
+          "kind": "native",
+          "detail": "native bin_equal(a as List[Any], b as List[Any]) as Bool",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "bin_compare",
+          "kind": "native",
+          "detail": "native bin_compare(a as List[Any], b as List[Any]) as Int",
+          "doc": "Lexicographic: -1, 0 or 1 (shorter buffer is less on a common prefix).",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "open",
+          "kind": "function",
+          "detail": "function open(path as Text, mode as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "mode",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "close",
+          "kind": "function",
+          "detail": "function close(h as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "size",
+          "kind": "function",
+          "detail": "function size(h as Int) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "tell",
+          "kind": "function",
+          "detail": "function tell(h as Int) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "seek",
+          "kind": "function",
+          "detail": "function seek(h as Int, offset as Int, whence as Text) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "whence",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "read",
+          "kind": "function",
+          "detail": "function read(h as Int, count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "read_at",
+          "kind": "function",
+          "detail": "function read_at(h as Int, offset as Int, count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "write",
+          "kind": "function",
+          "detail": "function write(h as Int, data as List[Any]) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "write_at",
+          "kind": "function",
+          "detail": "function write_at(h as Int, offset as Int, data as List[Any]) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "truncate",
+          "kind": "function",
+          "detail": "function truncate(h as Int, size as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "size",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "flush",
+          "kind": "function",
+          "detail": "function flush(h as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "sync",
+          "kind": "function",
+          "detail": "function sync(h as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "encode_int",
+          "kind": "function",
+          "detail": "function encode_int(value as Int, width as Int, signed as Bool, little as Bool) as List[Any]",
+          "params": [
+            {
+              "name": "value",
+              "type": "Int"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "signed",
+              "type": "Bool"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "decode_int",
+          "kind": "function",
+          "detail": "function decode_int(data as List[Any], offset as Int, width as Int, signed as Bool, little as Bool) as Int",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "signed",
+              "type": "Bool"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "encode_float",
+          "kind": "function",
+          "detail": "function encode_float(value as Num, width as Int, little as Bool) as List[Any]",
+          "params": [
+            {
+              "name": "value",
+              "type": "Num"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "decode_float",
+          "kind": "function",
+          "detail": "function decode_float(data as List[Any], offset as Int, width as Int, little as Bool) as Num",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "offset",
+              "type": "Int"
+            },
+            {
+              "name": "width",
+              "type": "Int"
+            },
+            {
+              "name": "little",
+              "type": "Bool"
+            }
+          ],
+          "ret": "Num"
+        },
+        {
+          "name": "crc32",
+          "kind": "function",
+          "detail": "function crc32(data as List[Any]) as Int",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "str_bytes",
+          "kind": "function",
+          "detail": "function str_bytes(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bytes_str",
+          "kind": "function",
+          "detail": "function bytes_str(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "to_hex",
+          "kind": "function",
+          "detail": "function to_hex(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "from_hex",
+          "kind": "function",
+          "detail": "function from_hex(hex as Text) as List[Any]",
+          "params": [
+            {
+              "name": "hex",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "zeros",
+          "kind": "function",
+          "detail": "function zeros(count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "slice",
+          "kind": "function",
+          "detail": "function slice(data as List[Any], at as Int, count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "at",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "concat",
+          "kind": "function",
+          "detail": "function concat(a as List[Any], b as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "append",
+          "kind": "function",
+          "detail": "function append(data as List[Any], byte as Int) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "byte",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "copy",
+          "kind": "function",
+          "detail": "function copy(data as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "equal",
+          "kind": "function",
+          "detail": "function equal(a as List[Any], b as List[Any]) as Bool",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "compare",
+          "kind": "function",
+          "detail": "function compare(a as List[Any], b as List[Any]) as Int",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        }
+      ],
+      "doc": "Binary module: byte buffers, random-access binary files, fixed-width\ninteger/float encoding with explicit byte order, checksums and hex.\n\nBytes are List[Int] with every element in 0..255 (validated on every\nboundary). File handles are Int values validated on every call: a\nclosed or unknown handle raises a catchable fault, never a crash.\nPer-call bounds: reads <= 4 MiB, writes <= 64 MiB.\n--- file handles ------------------------------------------------------\nmode: \"read\" | \"write\" (create/truncate) | \"append\" | \"update\".\nopen raises \"io\" on failure; it never returns an invalid handle."
+    },
+    {
       "name": "Collections",
       "bundled": "lib/Collections.por",
       "symbols": [
@@ -555,6 +1467,85 @@
         }
       ],
       "doc": "Conversion module: explicit, checked conversions from dynamic values.\nPOORIA's static types never flow Any into a concrete type implicitly\n(spec 5.3); these functions perform the conversion at runtime and\nraise a catchable fault on a type mismatch (spec 12.7)."
+    },
+    {
+      "name": "Encoding",
+      "bundled": "lib/Encoding.por",
+      "symbols": [
+        {
+          "name": "b64_encode",
+          "kind": "native",
+          "detail": "native b64_encode(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "b64_decode",
+          "kind": "native",
+          "detail": "native b64_decode(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "base64_encode",
+          "kind": "function",
+          "detail": "function base64_encode(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "base64_decode",
+          "kind": "function",
+          "detail": "function base64_decode(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "hex_encode",
+          "kind": "function",
+          "detail": "function hex_encode(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "hex_decode",
+          "kind": "function",
+          "detail": "function hex_decode(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        }
+      ],
+      "doc": "Encoding module: text<->bytes codecs. Hex also remains available as\nBinary.to_hex/from_hex (spec 12.10); this module is the home for\nadditional codecs. Base64 is RFC 4648 with strict, canonical\ndecoding: bad alphabet, bad padding, bad length or non-canonical\ntrailing bits all raise a catchable fault - never silent truncation."
     },
     {
       "name": "Files",

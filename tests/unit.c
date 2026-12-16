@@ -10,6 +10,7 @@
 #include "value.h"
 #include "fmt.h"
 #include "fs.h"
+#include "binio.h"
 #include "vm.h"
 #include "net.h"
 #include "http.h"
@@ -1121,6 +1122,169 @@ static void test_http_client(void) {
 
 
 /* ---- fs_normalize lexical edges (spec 12.5) -------------------------- */
+
+static void test_binio(void) {
+  const char *p = "por_unit_bin.dat";
+  char err[256];
+  remove(p);
+
+  /* open/write/sync/size */
+  int h = bin_open(p, "write", err, sizeof err);
+  CHECK(h >= 0, "bin_open write: %s", err);
+  unsigned char w[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  long long wrote = 0;
+  CHECK(bin_write(h, w, 5, &wrote) == 0 && wrote == 5, "bin_write 5 bytes");
+  CHECK(bin_sync(h) == 0, "bin_sync");
+  long long sz = -1;
+  CHECK(bin_size(h, &sz) == 0 && sz == 5, "bin_size after write (got %lld)", sz);
+  CHECK(bin_close(h) == 0, "bin_close");
+
+  /* append mode */
+  h = bin_open(p, "append", err, sizeof err);
+  CHECK(h >= 0, "bin_open append: %s", err);
+  CHECK(bin_write(h, w + 5, 3, &wrote) == 0 && wrote == 3, "bin_append");
+  CHECK(bin_close(h) == 0, "close after append");
+  h = bin_open(p, "read", err, sizeof err);
+  CHECK(h >= 0, "bin_open read");
+  CHECK(bin_size(h, &sz) == 0 && sz == 8, "size after append (got %lld)", sz);
+
+  /* read_at preserves the current position */
+  unsigned char buf[16];
+  long long got = -1;
+  long long pos = -1;
+  CHECK(bin_read_at(h, 1, buf, 3, &got) == 0 && got == 3 &&
+        buf[0] == 2 && buf[1] == 3 && buf[2] == 4, "bin_read_at content");
+  CHECK(bin_tell(h, &pos) == 0 && pos == 0, "read_at leaves position (got %lld)", pos);
+
+  /* sequential read + tell + seek */
+  CHECK(bin_read(h, buf, 3, &got) == 0 && got == 3 && buf[0] == 1,
+        "sequential read from start");
+  CHECK(bin_tell(h, &pos) == 0 && pos == 3, "tell after read (got %lld)", pos);
+  CHECK(bin_seek(h, -2, BIN_SEEK_END) == 0, "seek end-2");
+  CHECK(bin_read(h, buf, 2, &got) == 0 && got == 2 && buf[0] == 7 && buf[1] == 8,
+        "tail bytes");
+  CHECK(bin_seek(h, -1, BIN_SEEK_START) != 0, "negative absolute seek rejected");
+
+  /* a read-only handle rejects writes (regression: never crash) */
+  unsigned char patch[2] = {200, 201};
+  CHECK(bin_write_at(h, 3, patch, 2, &wrote) == -1,
+        "write_at on read-only handle rejected");
+  CHECK(bin_write(h, w, 1, &wrote) == -1, "write on read-only handle rejected");
+  bin_close(h);
+
+  /* write_at does not move the position (update handle) */
+  h = bin_open(p, "update", err, sizeof err);
+  CHECK(h >= 0, "reopen update: %s", err);
+  CHECK(bin_seek(h, 0, BIN_SEEK_START) == 0, "seek start");
+  CHECK(bin_write_at(h, 3, patch, 2, &wrote) == 0 && wrote == 2, "bin_write_at");
+  CHECK(bin_tell(h, &pos) == 0 && pos == 0, "write_at leaves position (got %lld)", pos);
+  CHECK(bin_read_at(h, 0, buf, 8, &got) == 0 && got == 8 && buf[3] == 200 &&
+        buf[4] == 201, "patch visible");
+  bin_close(h);
+
+  /* truncate via update handle */
+  h = bin_open(p, "update", err, sizeof err);
+  CHECK(h >= 0, "bin_open update: %s", err);
+  CHECK(bin_truncate(h, 4) == 0, "bin_truncate");
+  CHECK(bin_size(h, &sz) == 0 && sz == 4, "size after truncate (got %lld)", sz);
+  CHECK(bin_close(h) == 0, "close after truncate");
+
+  /* use-after-close must fail, never crash */
+  CHECK(!bin_valid(h, 0, 0), "closed handle invalid");
+  CHECK(bin_read(h, buf, 1, &got) == -1, "read on closed handle fails");
+  CHECK(bin_write(h, w, 1, &wrote) == -1, "write on closed handle fails");
+  CHECK(bin_close(h) == -1, "double close fails cleanly");
+
+  /* unknown mode and missing file */
+  CHECK(bin_open(p, "bogus", err, sizeof err) == -1, "bad mode rejected");
+  CHECK(bin_open("por_unit_bin_missing/x.dat", "read", err, sizeof err) == -1,
+        "missing file rejected");
+
+  /* CRC-32 IEEE vector */
+  CHECK(bin_crc32((const unsigned char *)"123456789", 9) == 0xCBF43926u,
+        "crc32 standard vector");
+  CHECK(bin_crc32((const unsigned char *)"", 0) == 0u, "crc32 empty");
+
+  remove(p);
+}
+
+static void test_fs_temp_absolute(void) {
+  /* relative TMPDIR must not produce a relative temp path (regression:
+   * demo runs scattered pooria-tmp-* dirs into the working tree) */
+#ifdef _WIN32
+  _putenv_s("TMPDIR", ".");
+#else
+  setenv("TMPDIR", ".", 1);
+#endif
+  char *p = fs_temp_dir();
+  int abs_ok = p && (p[0] == '/' ||
+                     (((p[0] >= 'A' && p[0] <= 'Z') ||
+                       (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':'));
+  CHECK(abs_ok, "fs_temp_dir absolute with relative TMPDIR: %s", p ? p : "(null)");
+  if (p) {
+    /* cleanup the directory we just made */
+    fs_rmdir(p, NULL);
+    free(p);
+  }
+#ifdef _WIN32
+  _putenv_s("TMPDIR", "");
+#else
+  unsetenv("TMPDIR");
+#endif
+}
+
+static void test_bin_b64(void) {
+  /* RFC 4648 section 10 vectors */
+  static const struct { const char *plain; const char *b64; } v[] = {
+    {"", ""}, {"f", "Zg=="}, {"fo", "Zm8="}, {"foo", "Zm9v"},
+    {"foob", "Zm9vYg=="}, {"fooba", "Zm9vYmE="}, {"foobar", "Zm9vYmFy"},
+    {"hello", "aGVsbG8="},
+  };
+  for (size_t i = 0; i < sizeof v / sizeof *v; i++) {
+    char *out = NULL; size_t outn = 0;
+    CHECK(bin_b64_encode((const unsigned char *)v[i].plain,
+                         strlen(v[i].plain), &out, &outn) == 0 &&
+          strcmp(out, v[i].b64) == 0, "b64 encode '%s'", v[i].plain);
+    free(out);
+    unsigned char *back = NULL; size_t backn = 0;
+    char err[128];
+    CHECK(bin_b64_decode(v[i].b64, strlen(v[i].b64), &back, &backn,
+                         err, sizeof err) == 0 &&
+          backn == strlen(v[i].plain) &&
+          (backn == 0 || memcmp(back, v[i].plain, backn) == 0),
+          "b64 decode '%s'", v[i].b64);
+    free(back);
+  }
+
+  /* binary round trip incl. NUL and 0xFF */
+  unsigned char bin[256];
+  for (int i = 0; i < 256; i++) bin[i] = (unsigned char)i;
+  char *enc = NULL; size_t encn = 0;
+  CHECK(bin_b64_encode(bin, sizeof bin, &enc, &encn) == 0, "b64 encode 0..255");
+  unsigned char *dec = NULL; size_t decn = 0;
+  char err[128];
+  CHECK(bin_b64_decode(enc, encn, &dec, &decn, err, sizeof err) == 0 &&
+        decn == sizeof bin && memcmp(dec, bin, sizeof bin) == 0,
+        "b64 round trip 0..255");
+  free(enc); free(dec);
+
+  /* strict rejects */
+  static const char *bad[] = {
+    "abc",          /* length not multiple of 4 */
+    "a=bc",         /* '=' in the middle */
+    "aGVsbG8!",     /* invalid character */
+    "Zh==",         /* non-canonical trailing bits (f -> Zh==) */
+    "Zm9=",         /* non-canonical ('o' low bits) */
+    "aGVsbG8=extra",
+  };
+  for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+    unsigned char *o2 = NULL; size_t n2 = 0;
+    CHECK(bin_b64_decode(bad[i], strlen(bad[i]), &o2, &n2, err, sizeof err) == -1,
+          "b64 reject '%s'", bad[i]);
+    free(o2);
+  }
+}
+
 static void test_fs_normalize(void) {
   struct { const char *in, *want; } cases[] = {
     {"", "."},
@@ -1169,6 +1333,9 @@ int main(void) {
   RUN(test_sema_closures);
   RUN(test_type_compat);
   RUN(test_fs_io_safety);
+  RUN(test_binio);
+  RUN(test_bin_b64);
+  RUN(test_fs_temp_absolute);
   RUN(test_fs_normalize);
   RUN(test_net_tcp);
   RUN(test_http_client);

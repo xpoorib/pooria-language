@@ -35,6 +35,41 @@ After probing this environment (no headers, no binary, no
 - Choosing silently (or advertising a stub) is not allowed; this
   section and `docs/PHASE_TRACKER.md` carry the decision.
 
+## Feasibility evaluation (2026-12-16, binary milestone)
+
+Question: can a SQLite driver be added without compromising the
+project? Comparison of the three routes:
+
+| Route | Portability | Build complexity | Provenance/licensing | Verdict |
+|---|---|---|---|---|
+| System SQLite (`-lsqlite3`) | fails here (no headers/pkg-config) and would add an undeclared CI dependency on three platforms | low where present | distro-controlled | **rejected** (unreproducible) |
+| **Vendored amalgamation** (`sqlite3.c` + `sqlite3.h`, one TU) | excellent: single C89 file compiles with GCC/Clang/MSYS2 UCRT64/macOS with the existing `make` flags; no configure step | medium: Makefile rule + `src/sqlite_driver.c` + `lib/SQL.por`; ~9 MB source committed (or fetched by a pinned, checksum-verified script) | SQLite is dual-licensed **public domain / MIT-0** — compatible with this repo's license situation (currently unlicensed, owner decision pending); canonical source is sqlite.org (amalgamation tarball with published SHA-3 sidecars; provenance = record hash in the commit) | **the path**, needs owner approval to vendor |
+| No driver | n/a | n/a | n/a | **current state** (documented-blocked) |
+
+Architecture for the proposed separate phase (not started):
+
+1. `src/sqlite_driver.c` — owns `sqlite3*`/`sqlite3_stmt*` behind an
+   Int-handle registry exactly like `bin_open` handles (validated
+   every call, use-after-close faults); all `sqlite3_*` return codes
+   mapped to catchable faults (`kind "sqlite"`, message includes
+   `sqlite3_errmsg`); **memory ownership rule**: anything returned to
+   POORIA is copied into a `Str`/`List` before the C call that owns
+   the buffer returns (`sqlite3_column_text` is copied immediately;
+   `sqlite3_finalize`/`close` never race a live POORIA value).
+2. `lib/SQL.por` — `SQL.connect(path)`, `SQL.prepare`,
+   `SQL.bind_int/text/blob/null`, `SQL.step`, `SQL.column_*`,
+   `SQL.exec_script`, `SQL.begin/commit/rollback`, `SQL.close`.
+   **Binding only**: no API accepts a formatted SQL string with
+   interpolated data; `exec` takes literal SQL plus bound params.
+3. Tests in the same change: open/prepare/bind/step/finalize,
+   transaction commit+rollback, error propagation (busy/malformed),
+   blob round trip with NUL bytes, close/reopen, ASan clean; spec
+   section + VS Code fixtures regenerated; example under
+   `examples/` gated by `tests/examples.sh`.
+4. Trigger: an owner-approved phase with the vendored source (or an
+   explicit decision to keep the blocker). Until then this section
+   is a plan, not a feature.
+
 ## Contract a future implementation must satisfy
 
 - **Driver interface first**: connect/exec/query/close (or the

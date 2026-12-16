@@ -537,3 +537,57 @@ run the integration suite with `bash`.
 - **Generics milestone CI**: PR #15 run `49736071209` **7/7 PASS
   @`6ec05ec`** (Ubuntu GCC, Ubuntu Clang, Windows MSYS2 UCRT64,
   macOS, ASan/UBSan+leaks, libFuzzer smoke, VS Code extension).
+- **Mission P1 — Binary I/O implemented (spec §12.10)**:
+  `src/binio.{h,c}` (64-handle stdio registry, 64-bit seek,
+  truncate, flush/sync, CRC-32) + 21 natives in `src/natives.c`
+  (handles, explicit-endian int/float encode/decode, UTF-8, hex) +
+  `lib/Binary.por` (11th stdlib module) + spec §12.10 + ecosystem
+  readiness audit (`docs/POORIA_ECOSYSTEM_READINESS_AUDIT.md`).
+  Tests: unit 589 → **625** (C-level handle lifecycle, position
+  preservation, use-after-close, CRC vector), integration 93 →
+  **98** (256-byte pattern persistence across two processes,
+  catchable faults), spec 75 → **88**. ASan found and fixed a real
+  `str_new` literal overrun in `to_hex` (global-buffer-overflow).
+  VS Code fixtures regenerated: **11 modules / 214 symbols**, 89
+  passing. Full suite + `make test-asan` rc=0.
+  Workspace HEAD reset recurred (stranded at `efef743`, tip object
+  missing locally): recovered via `git add -A` → fetch tip →
+  `git reset --soft <tip>` → verified staged diff = only new work.
+- **Mission P2 — database readiness example**:
+  `examples/database-readiness/` (8 modules: dbutil, page, store,
+  index, wal, db, demo + README). Slotted 4096-byte pages with
+  CRC-32, length-prefixed records, first-fit allocation, persistent
+  64-bucket hash index (bucket = slotted page), transactions with
+  WAL-backed commit/rollback and transactional index stashing,
+  redo recovery with checkpoint, torn-tail truncation, integrity
+  scan. Commit ordering: WAL durable → index → pages → durable (all
+  crash windows redo-consistent). Demo output asserted byte-exact in
+  integration (`db-readiness` + per-file `por check`); integration
+  98 → **106**. Full suite 625/149/106/69/15/88 rc=0; ASan rc=0.
+  Syntax lessons re-confirmed: bare `end` after `while/if/rescue`,
+  `else`+newline+`if` parses as an else-if chain (ONE `end`), `fix`
+  is immutable (`let` is mutable), `from` is reserved, member access
+  on `Any` is rejected (use typed `List[Dirty]` / `expect_*`).
+- **Binary I/O & persistent storage milestone (2026-12-16)** —
+  branch realigned onto `main` `951820c` (owner merged PR #16 at
+  `0cf6271` — generics only; Binary/DB work re-based via merge
+  `d2a67ac`; workspace HEAD reset #3 + shallow-clone "unrelated
+  histories" both recovered with fetch --unshallow). Shipped on top
+  of the merged Binary module: (a) byte buffers
+  `zeros/append/slice/concat/copy/equal/compare` + `Encoding`
+  module (strict RFC 4648 base64 + hex), spec §12.10 buffers table
+  with the documented Bytes-vs-List trade-off and new §12.11;
+  (b) record format **v1 version byte**, two-process persistence
+  proof (`db-persist-write`/`db-persist-read`), examples.sh gate
+  for `examples/database-readiness/` (15→25 examples), and the
+  `fs_temp_dir` absolutization fix (relative TMPDIR scattered temp
+  dirs into the tree — regression test sets TMPDIR=.); (c) `binrec`
+  fuzz target (8th) with 6 corpus seeds — smoke 8/8; (d) docs sync:
+  STATUS (650/149/113/69/25/99, 12 modules), FINAL_ROADMAP phase
+  4/5/9 rows, CHANGELOG → PR #17, SQLite feasibility evaluation
+  (vendored amalgamation = the path, public-domain/MIT-0, owner
+  approval required to vendor).
+- **Defects caught before release**: `bin_zeros` NULL-deref
+  segfault (spec case rc=139 → fixed NULL-safe `bin_bytes_list`);
+  base64 strictness ordering (test inputs adjusted to hit the
+  intended checks).

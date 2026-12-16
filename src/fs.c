@@ -277,7 +277,15 @@ static const char *fs_tmp_dir(void) {
   if (!d || !*d) d = getenv("TEMP");
   if (!d || !*d) d = getenv("TMP");
 #endif
-  if (!d || !*d) d = ".";
+  if (!d || !*d) {
+#ifdef _WIN32
+    d = ".";
+#else
+    /* prefer the system temp dir; fall back to the working directory
+     * (fs_temp_dir absolutizes the result either way) */
+    d = access("/tmp", W_OK) == 0 ? "/tmp" : ".";
+#endif
+  }
   return d;
 }
 
@@ -474,16 +482,45 @@ char *fs_temp_file(void) {
   return p;
 }
 
+/* A temp directory path must be absolute: a relative fallback (e.g.
+ * TMPDIR=".") would otherwise scatter directories into whatever
+ * directory the process happens to run in. */
+static int fs_path_is_abs(const char *p) {
+  if (!p || !*p) return 0;
+  if (p[0] == '/') return 1;
+#ifdef _WIN32
+  if (((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) &&
+      p[1] == ':')
+    return 1;
+#endif
+  return 0;
+}
+
 char *fs_temp_dir(void) {
   const char *dir = fs_tmp_dir();
+  char *base = NULL;
+  if (!fs_path_is_abs(dir)) {
+    char *cwd = fs_cwd();
+    if (!cwd) return NULL;
+    size_t cl = strlen(cwd), dl = strlen(dir);
+    base = por_alloc(cl + dl + 2);
+    if (!base) { free(cwd); return NULL; }
+    snprintf(base, cl + dl + 2, "%s/%s", cwd, dir);
+    free(cwd);
+    dir = base;
+  }
   static unsigned seq;
   for (int t = 0; t < 100; t++) {
     size_t n = strlen(dir) + 48;
     char *p = por_alloc(n);
     snprintf(p, n, "%s/pooria-tmp-%d-%u", dir, (int)getpid(), seq++);
-    if (mkdir(p, 0700) == 0) return p;
+    if (mkdir(p, 0700) == 0) {
+      free(base);
+      return p;
+    }
     free(p);
   }
+  free(base);
   return NULL;
 }
 

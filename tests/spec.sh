@@ -434,5 +434,91 @@ reject_msg "5.9 parameters may not shadow built-ins" "shadows a built-in"   'fun
   return x.
 end'
 
+# --- 12.10 Binary -------------------------------------------------------
+run_ok "12.10 u32 little-endian round trip" "305419896 78563412"   'use Binary.
+let e be Binary.encode_int(305419896, 4, false, true).
+print(to_text(Binary.decode_int(e, 0, 4, false, true)) + " " + Binary.to_hex(e)).'
+run_ok "12.10 u32 big-endian round trip" "305419896 12345678"   'use Binary.
+let e be Binary.encode_int(305419896, 4, false, false).
+print(to_text(Binary.decode_int(e, 0, 4, false, false)) + " " + Binary.to_hex(e)).'
+run_ok "12.10 signed i16 round trip" "-2 feff"   'use Binary.
+let e be Binary.encode_int(-2, 2, true, true).
+print(to_text(Binary.decode_int(e, 0, 2, true, true)) + " " + Binary.to_hex(e)).'
+run_ok "12.10 crc32 IEEE vector" "3421780262"   'use Binary.
+print(to_text(Binary.crc32(Binary.str_bytes("123456789")))).'
+run_ok "12.10 hex round trip" "deadbeef"   'use Binary.
+print(Binary.to_hex(Binary.from_hex("deadbeef"))).'
+run_ok "12.10 utf8 round trip" "héllo"   'use Binary.
+print(Binary.bytes_str(Binary.str_bytes("héllo"))).'
+run_ok "12.10 f64 and f32 round trip" "3.5 0000003f"   'use Binary.
+let a be Binary.encode_float(3.5, 8, true).
+let b be Binary.encode_float(0.5, 4, true).
+print(to_text(Binary.decode_float(a, 0, 8, true)) + " " + Binary.to_hex(b)).'
+run_ok "12.10 file handle round trip" "5 104 101"   'use Binary.
+use Files.
+let p be "/tmp/spec_bin.dat".
+let h be Binary.open(p, "write").
+Binary.write(h, Binary.str_bytes("hello")).
+Binary.close(h).
+let r be Binary.open(p, "read").
+print(to_text(Binary.size(r)) + " " + to_text(Binary.read(r, 1)[0]) + " " + to_text(Binary.read(r, 1)[0])).
+Binary.close(r).
+Files.remove(p).'
+fault_msg "12.10 encode range fault" "does not fit"   'use Binary.
+let x be Binary.encode_int(300, 1, false, true).'
+fault_msg "12.10 decode bounds fault" "need 4 byte(s)"   'use Binary.
+let x be Binary.decode_int([1, 2], 0, 4, false, true).'
+fault_msg "12.10 invalid utf8 fault" "invalid UTF-8"   'use Binary.
+let x be Binary.bytes_str([255]).'
+fault_msg "12.10 odd hex fault" "odd-length"   'use Binary.
+let x be Binary.from_hex("abc").'
+fault_msg "12.10 closed handle fault" "invalid handle"   'use Binary.
+let h be Binary.open("/tmp/spec_bin2.dat", "write").
+Binary.close(h).
+let x be Binary.read(h, 1).'
+
+# --- 12.10 buffers -----------------------------------------------------
+run_ok "12.10 buffer zeros/slice/concat" "0000000102 0102 00000001020102"   'use Binary.
+let a be Binary.zeros(3).
+Binary.append(a, 1).
+Binary.append(a, 2).
+let s be Binary.slice(a, 3, 2).
+print(Binary.to_hex(a) + " " + Binary.to_hex(s) + " " + Binary.to_hex(Binary.concat(a, s))).'
+run_ok "12.10 buffer equal/copy/compare" "true true 1 0 1"   'use Binary.
+let a be [1, 2, 3].
+let b be Binary.copy(a).
+print(to_text(Binary.equal(a, b)) + " " + to_text(Binary.equal(a, [1, 2, 3])) + " " + to_text(Binary.compare(a, [1, 2])) + " " + to_text(Binary.compare(a, a)) + " " + to_text(Binary.compare([2], [1]))).'
+fault_msg "12.10 slice out of range" "exceeds length"   'use Binary.
+let x be Binary.slice([1, 2], 1, 5).'
+fault_msg "12.10 append non-byte" "byte must be 0..255"   'use Binary.
+let a be [].
+let x be Binary.append(a, 300).'
+fault_msg "12.10 zeros oversize" "length must be 0.."   'use Binary.
+let x be Binary.zeros(-1).'
+
+# --- 12.11 Encoding ----------------------------------------------------
+run_ok "12.11 base64 RFC vectors" "aGVsbG8= Zm9vYmFy "   'use Encoding.
+use Binary.
+print(Encoding.base64_encode(Binary.str_bytes("hello")) + " " + Encoding.base64_encode(Binary.str_bytes("foobar")) + " " + Encoding.base64_encode([])).'
+run_ok "12.11 base64 binary round trip" "true true"   'use Encoding.
+use Binary.
+let b be Binary.zeros(0).
+let i be 0.
+while i < 256 do
+  Binary.append(b, i).
+  set i to i + 1.
+end
+let e be Encoding.base64_encode(b).
+print(to_text(Binary.equal(Encoding.base64_decode(e), b)) + " " + to_text(len(e) == 344)).'
+run_ok "12.11 hex via Encoding" "0fff hello"   'use Encoding.
+use Binary.
+print(Encoding.hex_encode([15, 255]) + " " + Binary.bytes_str(Encoding.hex_decode("68656c6c6f"))).'
+fault_msg "12.11 base64 bad length" "multiple of 4"   'use Encoding.
+let x be Encoding.base64_decode("abc").'
+fault_msg "12.11 base64 bad alphabet" "invalid base64 character"   'use Encoding.
+let x be Encoding.base64_decode("ab!d").'
+fault_msg "12.11 base64 non-canonical" "non-canonical"   'use Encoding.
+let x be Encoding.base64_decode("Zh==").'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

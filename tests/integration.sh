@@ -960,5 +960,130 @@ case "$out" in
   *) fail=$((fail+1)); echo "FAIL generics-invariance-message: $out" ;;
 esac
 
+# --- binary I/O (spec 12.10) -------------------------------------------
+cat > "$TMP/bin1.por" <<EOF
+use Binary.
+let path be "$TMP/bin.dat".
+let h be Binary.open(path, "write").
+let pat be "".
+let i be 0.
+while i < 256 do
+  set pat to pat + Binary.to_hex([i]).
+  set i to i + 1.
+end
+let w be Binary.write(h, Binary.from_hex(pat)).
+Binary.sync(h).
+Binary.close(h).
+let r be Binary.open(path, "read").
+let a be Binary.read_at(r, 0, 64).
+print(Binary.to_hex(a)).
+let b be Binary.read(r, 8).
+print(Binary.to_hex(b)).
+print("tell=" + to_text(Binary.tell(r))).
+let e be Binary.encode_int(305419896, 4, false, true).
+print(Binary.to_hex(e)).
+print(to_text(Binary.decode_int(e, 0, 4, false, true))).
+let be2 be Binary.encode_int(305419896, 4, false, false).
+print(Binary.to_hex(be2)).
+let s16 be Binary.encode_int(-2, 2, true, true).
+print(Binary.to_hex(s16)).
+print(to_text(Binary.decode_int(s16, 0, 2, true, true))).
+print(to_text(Binary.crc32(Binary.str_bytes("123456789")))).
+let f8 be Binary.encode_float(3.5, 8, true).
+print(to_text(Binary.decode_float(f8, 0, 8, true))).
+let f4 be Binary.encode_float(0.5, 4, true).
+print(Binary.to_hex(f4)).
+print(to_text(Binary.bytes_str(Binary.str_bytes("héllo")) == "héllo")).
+let u be Binary.open(path, "update").
+Binary.truncate(u, 10).
+print("trunc=" + to_text(Binary.size(u))).
+let ap be Binary.open(path, "append").
+Binary.write(ap, Binary.from_hex("fffe")).
+Binary.close(ap).
+print("final=" + to_text(Binary.size(u))).
+Binary.close(u).
+EOF
+check "binary-io" 0 "$(printf '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f\n0001020304050607\ntell=8\n78563412\n305419896\n12345678\nfeff\n-2\n3421780262\n3.5\n0000003f\ntrue\ntrunc=10\nfinal=12')" $POR run "$TMP/bin1.por"
+
+# persistence across processes: a second invocation reopens and verifies
+cat > "$TMP/bin2.por" <<EOF
+use Binary.
+let h be Binary.open("$TMP/bin.dat", "read").
+print(to_text(Binary.size(h))).
+print(Binary.to_hex(Binary.read_at(h, 8, 4))).
+print(Binary.to_hex(Binary.read_at(h, 10, 2))).
+Binary.close(h).
+let bad be "".
+attempt
+  let c be Binary.open("$TMP/bin.dat", "read").
+  Binary.close(c).
+  Binary.close(c).
+rescue e as Error
+  set bad to e.message.
+end
+print(bad).
+EOF
+check "binary-persistence" 0 "$(printf '12\n0809fffe\nfffe\nbin_close: invalid or closed handle')" $POR run "$TMP/bin2.por"
+
+# uncaught faults: odd hex and encode range -> exit 1
+cat > "$TMP/binbad1.por" <<'EOF'
+use Binary.
+let x be Binary.from_hex("abc").
+EOF
+check "binary-hex-fault" 1 "(ignore)" $POR run "$TMP/binbad1.por"
+cat > "$TMP/binbad2.por" <<'EOF'
+use Binary.
+let x be Binary.encode_int(300, 1, false, true).
+EOF
+check "binary-encode-range-fault" 1 "(ignore)" $POR run "$TMP/binbad2.por"
+cat > "$TMP/binbad3.por" <<'EOF'
+use Binary.
+let x be Binary.bytes_str([255, 254]).
+EOF
+check "binary-utf8-fault" 1 "(ignore)" $POR run "$TMP/binbad3.por"
+
+# --- database readiness (examples/database-readiness) ------------------
+check "db-readiness" 0 "$(printf '1 create: 4096 bytes\n2 page: 1 row-one\n3 record: ok=true value=v\n4 reopen: alice counter=42\n5 index: page=1 slot=1\n6 tx: commit=true rollback_absent=true\n7 recovery: replayed=2 crashkey=survived\n7b torn tail: replayed=0 crashkey=survived\n8 integrity: ok=2 bad_before=0 bad_after_corrupt=1\nALL OK')" $POR run "examples/database-readiness/demo.por"
+# every file in the example must compile on its own too
+for f in examples/database-readiness/*.por; do
+  if $POR check "$f" >/dev/null 2>&1; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL db-check $(basename "$f")"
+  fi
+done
+
+# --- buffers + encoding (spec 12.10/12.11) ----------------------------
+cat > "$TMP/buf.por" <<'EOF'
+use Binary.
+use Encoding.
+let a be Binary.zeros(0).
+let i be 0.
+while i < 512 do
+  Binary.append(a, i % 256).
+  set i to i + 1.
+end
+print(to_text(len(a)) + " " + to_text(Binary.equal(a, Binary.copy(a))) + " " + to_text(Binary.compare(a, Binary.slice(a, 0, 512)))).
+let e be Encoding.base64_encode(a).
+print(to_text(len(e)) + " " + to_text(Binary.equal(Encoding.base64_decode(e), a))).
+print(Encoding.hex_encode(Binary.slice(a, 0, 4))).
+EOF
+check "buffers-encoding" 0 "$(printf '512 true 0\n684 true\n00010203')" $POR run "$TMP/buf.por"
+cat > "$TMP/bufbad.por" <<'EOF'
+use Encoding.
+let x be Encoding.base64_decode("Zh==").
+EOF
+check "buffers-b64-noncanonical" 1 "(ignore)" $POR run "$TMP/bufbad.por"
+cat > "$TMP/bufbad2.por" <<'EOF'
+use Binary.
+let x be Binary.slice([1, 2, 3], 2, 9).
+EOF
+check "buffers-slice-range" 1 "(ignore)" $POR run "$TMP/bufbad2.por"
+
+# --- database persistence across PROCESSES -----------------------------
+export POR_DB_TMP="$TMP"
+check "db-persist-write" 0 "wrote 3 records" $POR run examples/database-readiness/persist_write.por
+check "db-persist-read" 0 "$(printf 'alpha=first record\nbeta=second record\ngamma=tx record\nintegrity ok=2 bad=0\nALL OK')" $POR run examples/database-readiness/persist_read.por
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

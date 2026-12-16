@@ -48,6 +48,22 @@ for f in examples/framework-readiness/*.por; do
   fi
 done
 
+# database readiness: every file must type-check and the demo must
+# run its full proof sequence (cross-process persistence is covered
+# by db-persist-* in integration.sh)
+for f in examples/database-readiness/*.por; do
+  if "$POR" check "$f" >"$TMP/out" 2>"$TMP/err"; then
+    ok
+  else
+    bad "check $f: $(head -2 "$TMP/err" | tr '\n' ' ')"
+  fi
+done
+if "$POR" run examples/database-readiness/demo.por 2>/dev/null | grep -q '^ALL OK$'; then
+  ok
+else
+  bad "database-readiness demo did not print ALL OK"
+fi
+
 # README's opening ```pooria block must compile (it is the first code
 # a reader sees)
 awk '/^```pooria/{f=1;next} /^```/{if(f)exit} f' README.md >"$TMP/readme.por"
