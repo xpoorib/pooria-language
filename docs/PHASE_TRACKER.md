@@ -534,3 +534,6 @@ run the integration suite with `bash`.
   (`examples/framework-readiness` integration tests,
   `examples/database-readiness`, `examples/api-readiness`).
   PR #15 stays open; owner merges.
+- **Generics milestone CI**: PR #15 run `49736071209` **7/7 PASS
+  @`6ec05ec`** (Ubuntu GCC, Ubuntu Clang, Windows MSYS2 UCRT64,
+  macOS, ASan/UBSan+leaks, libFuzzer smoke, VS Code extension).
