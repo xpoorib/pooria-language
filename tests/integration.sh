@@ -915,5 +915,50 @@ check "clean-artifacts" 0 "2" \
 check "clean-pbc-gone" 0 "" sh -c "[ ! -e '$TMP/cli/build/a.pbc' ] && [ ! -e '$TMP/cli/build/b.pbc' ]"
 check "clean-keeps-sources" 0 "keep.por" sh -c "cd '$TMP/cli' && ls keep.por"
 
+# --- generics (spec 5.9): inference, substitution, invariance ----------
+cat > "$TMP/gen.por" <<'EOF'
+function id[T](x as T) as T
+  return x.
+end
+type Box[T] { v as T }
+let a be id(42).
+let b be id("hi").
+let bx be Box { v: 7 }.
+set bx.v to 8.
+print(a).
+print(b).
+print(bx.v).
+EOF
+check "generics" 0 "$(printf '42\nhi\n8')" $POR run "$TMP/gen.por"
+cat > "$TMP/gen2.por" <<'EOF'
+type Pair[A, B] { left as A, right as B }
+function make[A, B](a as A, b as B) as Pair[A, B]
+  return Pair { left: a, right: b }.
+end
+let p be make(1, "two").
+print(to_text(p.left)).
+print(p.right).
+EOF
+check "generics-pair" 0 "$(printf '1\ntwo')" $POR run "$TMP/gen2.por"
+cat > "$TMP/genbad.por" <<'EOF'
+type Box[T] { v as T }
+let a as Box[Int] be Box { v: 1 }.
+let b as Box[Text] be a.
+EOF
+check "generics-invariance-reject" 1 "(ignore)" $POR check "$TMP/genbad.por"
+cat > "$TMP/genbad2.por" <<'EOF'
+function two[T](a as T, b as T) as T
+  return a.
+end
+let z be two(1, "s").
+EOF
+check "generics-conflict-reject" 1 "(ignore)" $POR check "$TMP/genbad2.por"
+if grep -q "cannot assign Box[Int] to Box[Text]" "$TMP/genbad.por" 2>/dev/null; then :; fi
+out=$($POR check "$TMP/genbad.por" 2>&1 || true)
+case "$out" in
+  *"cannot assign Box[Int] to Box[Text]"*) pass=$((pass+1)) ;;
+  *) fail=$((fail+1)); echo "FAIL generics-invariance-message: $out" ;;
+esac
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

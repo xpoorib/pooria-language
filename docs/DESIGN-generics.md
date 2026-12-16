@@ -1,7 +1,14 @@
 # POORIA Generics & Type-Parameter Design — Proposal v1
 
-**Status:** PROPOSAL — not implemented, no syntax approved. Date:
-2026-12-14. Phase 2 of the engineering mission. Any change marked
+**Status:** **IMPLEMENTED (subset) as of 2026-12-13** — parametric
+generics ship per `docs/language-spec.md` §5.9: `type Box[T]`,
+`function f[T]`, record-literal and call-site inference, invariance,
+erasure (exactly the §4 model below), with unit/integration/spec
+coverage. **Still proposals (not implemented):** explicit call-site
+type arguments (`f[Int](x)`), generic anonymous functions,
+constraints/bounds, and covariance in read-only positions. This
+document's remaining sections keep their original proposal character;
+where §5.9 and this file differ, §5.9 is normative. Any change marked
 *breaking* requires explicit owner approval before implementation.
 
 ## 1. Current state (verified against source)
@@ -60,9 +67,11 @@ escape hatch, not an inference bug.
 change with migration notes (see §6). Option C alone is acceptable if
 the owner prefers zero breakage in 0.1.
 
-## 4. User-level generics (future syntax — reserved per §10)
+## 4. User-level generics — **implemented per spec §5.9** (this section
+records the design that shipped; unimplemented pieces are called out)
 
-Design sketch, to be specified in a later proposal once §3 is decided:
+Design sketch (now normative via §5.9 where it describes shipped
+behavior):
 
 ```pooria
 type Box[T] { value as T }                # parametric record

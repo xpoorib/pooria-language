@@ -497,3 +497,43 @@ run the integration suite with `bash`.
 - **Next**: audit M4 remainder (pkg zip e2e, registry/semver,
   Win/macOS HTTP), M3 type/VM/GC audit, final reports; then the
   mission's closing summary. PR #15 stays open; owner merges.
+- **New master mission (2026-12-13): Framework/Database/API
+  Ecosystem Readiness** — three proof projects (pooria-framework,
+  pooria-db, pooria-api) to be built later in their own repos; this
+  repo owns the language/compiler/runtime/stdlib/package/tooling
+  preparation. 16-section master prompt with 12 ordered phases.
+- **Mission Phase 1 (audit/baseline)**: re-ran the full gate at the
+  branch head (`9264361`) — unit 555/0 · pkg 149/0 · integration
+  88/88 · package 69/69 · examples 15/15 · spec 66/66, rc=0.
+  Type-system recon confirmed erasure feasibility (codegen keys on
+  the static record shape, not type arguments).
+- **Mission Phase 2 — generics implemented (spec §5.9)**: parametric
+  `type Box[T]` / `function f[T]` with unification-based inference
+  for record literals and calls, substituted member/field typing,
+  invariant type arguments, arity checks, parametric body checking,
+  formatter support, EBNF + reserved-name updates. Tests: unit
+  555 → **589** (fmt round-trip, sema accept/reject batteries),
+  integration 88 → **93** (`generics`, `generics-pair`, invariance
+  and conflict rejections + message check), spec 66 → **75** (nine
+  §5.9 cases). Full suite rc=0; `make test-asan` rc=0.
+- **ASan stack-overflow fix (same milestone)**: the new record-
+  literal inference arrays initially lived in `sema_expr_inner`'s
+  frame; on the 16000-deep operator-chain regression test that grew
+  the frame past ASan's stack and replaced the graceful
+  "expression too deeply nested" diagnostic with DEADLYSIGNAL.
+  Arrays moved to the arena (`sema.c` N_RECLIT + `sig_check_call`);
+  diagnostic restored, ASan suite green. Lesson: `sema_expr_inner`
+  recurses with the source depth limit (16000) — never add stack
+  arrays to that frame.
+- **Not in 0.1 generics** (spec §10): constraints/traits, explicit
+  call-site type arguments, generic anonymous functions,
+  expected-type inference for return-only parameters.
+- **Next**: mission Phase 3 (runtime/memory) → Phase 4 (binary
+  I/O + filesystem) → Phase 5 (data structures/serialization),
+  then networking, concurrency, and the three readiness examples
+  (`examples/framework-readiness` integration tests,
+  `examples/database-readiness`, `examples/api-readiness`).
+  PR #15 stays open; owner merges.
+- **Generics milestone CI**: PR #15 run `49736071209` **7/7 PASS
+  @`6ec05ec`** (Ubuntu GCC, Ubuntu Clang, Windows MSYS2 UCRT64,
+  macOS, ASan/UBSan+leaks, libFuzzer smoke, VS Code extension).

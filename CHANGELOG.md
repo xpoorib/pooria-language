@@ -36,6 +36,14 @@ families.
   trailing whitespace/tabs + fmt drift, exit 0/1/2), `por doc`
   (signature Markdown, stdout/`-o`), `por clean` (recursive `*.pbc`
   only, symlinks never followed).
+- **Generic declarations** (spec §5.9): `type Box[T] { … }` and
+  `function f[T](…) …` with unification-based inference for record
+  literals and calls, substituted member/field typing, invariant
+  type arguments for mutable records, and full runtime erasure
+  (bytecode unchanged). Parser rejects reserved/duplicate parameter
+  names; formatter round-trips `[T]` lists. Unit 555 → **589**,
+  integration 88 → **93**, spec 66 → **75**. Not in 0.1: constraints,
+  explicit call-site arguments, generic anonymous functions (§10).
 - **Security documentation** (`8b6e85a`): root `SECURITY.md` with a
   threat model, evidence-linked enforced properties, and explicit
   non-claims.
@@ -84,8 +92,8 @@ families.
 
 ### Test results at this revision (local, `make test` rc=0)
 
-unit **555/0** · pkg **149/0** · integration **88/88** · package
-**69/69** · examples **15/15** · spec **66/66** · fuzz 7/7 ·
+unit **589/0** · pkg **149/0** · integration **93/93** · package
+**69/69** · examples **15/15** · spec **75/75** · fuzz 7/7 ·
 `make test-asan` rc=0 (leaks on) · VS Code `npm test` 89 passing ·
 CI 7/7 (Ubuntu GCC, Ubuntu Clang, Windows MSYS2 UCRT64, macOS,
 ASan/UBSan+leaks, libFuzzer, VS Code).

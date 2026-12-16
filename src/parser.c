@@ -68,6 +68,60 @@ static void list_push(Parser *p, Node ***arr, int *n, Node *item) {
 
 /* ---- types ------------------------------------------------------------ */
 
+/* Type-parameter lists on declarations: `type Box[T] { ... }`,
+ * `function id[T](...)`. Names may not shadow built-ins and may not
+ * repeat. Generic parameters are accepted only on named declarations;
+ * anonymous functions inherit the enclosing declaration's parameters. */
+static int tparam_name_ok(const char *nm) {
+  static const char *reserved[] = {"Int", "Num", "Bool", "Text", "Void",
+                                   "Nil", "Any", "Func", "Error", "List",
+                                   "Map", NULL};
+  for (int i = 0; reserved[i]; i++)
+    if (strcmp(nm, reserved[i]) == 0) return 0;
+  return 1;
+}
+
+static int parse_tparams(Parser *p, char ***out, int *n) {
+  *out = NULL;
+  *n = 0;
+  if (!accept(p, TK_LBRACKET)) return 1;
+  char **tmp = NULL;
+  int cnt = 0;
+  do {
+    if (p->cur.kind != TK_IDENT) {
+      perr(p, "expected a type parameter name, found %s",
+           token_kind_name(p->cur.kind));
+      free(tmp);
+      return 0;
+    }
+    char *nm = take_name(p);
+    if (!nm) { free(tmp); return 0; }
+    if (!tparam_name_ok(nm)) {
+      perr(p, "type parameter '%s' shadows a built-in type name", nm);
+      free(tmp);
+      return 0;
+    }
+    for (int i = 0; i < cnt; i++)
+      if (strcmp(tmp[i], nm) == 0) {
+        perr(p, "duplicate type parameter '%s'", nm);
+        free(tmp);
+        return 0;
+      }
+    tmp = por_realloc(tmp, sizeof(char *) * (size_t)(cnt + 1));
+    tmp[cnt++] = nm;
+  } while (accept(p, TK_COMMA));
+  if (!expect(p, TK_RBRACKET, "']' after type parameters")) {
+    free(tmp);
+    return 0;
+  }
+  char **arr = arena_alloc(p->a, sizeof(char *) * (size_t)cnt);
+  for (int i = 0; i < cnt; i++) arr[i] = arena_strdup(p->a, tmp[i]);
+  free(tmp);
+  *out = arr;
+  *n = cnt;
+  return 1;
+}
+
 static Type *parse_type(Parser *p) {
   if (p->cur.kind != TK_IDENT) {
     perr(p, "expected a type name, found %s", token_kind_name(p->cur.kind));
@@ -90,9 +144,13 @@ static Type *parse_type(Parser *p) {
     } else if (strcmp(name, "Map") == 0 && args.len == 2) {
       t = type_map(p->a, args.items[0], args.items[1]);
     } else {
-      perr(p, "unknown generic type '%s' (expected List[...] or Map[...])", name);
-      vec_free(&args);
-      return NULL;
+      /* user generic type (Box[Int]): keep the name plus raw arguments;
+       * sema resolves the name and checks arity against the
+       * declaration's parameter list */
+      t->targs = arena_alloc(p->a,
+                             sizeof(Type *) * (size_t)(args.len ? args.len : 1));
+      for (int i = 0; i < args.len; i++) t->targs[i] = args.items[i];
+      t->ntargs = args.len;
     }
     vec_free(&args);
   }
@@ -634,6 +692,7 @@ static Node *parse_stmt(Parser *p) {
       Node *n = nn(p, N_FUNCDECL);
       n->name = take_name(p);
       if (!n->name) return NULL;
+      if (!parse_tparams(p, &n->tparams, &n->n_tparams)) return NULL;
       n->items = parse_params(p, &n->n_items);
       if (!n->items && n->n_items != 0) return NULL;
       if (accept(p, TK_AS)) {
@@ -707,6 +766,7 @@ static Node *parse_item(Parser *p) {
       advance(p);
       n->name = take_name(p);
       if (!n->name) return NULL;
+      if (!parse_tparams(p, &n->tparams, &n->n_tparams)) return NULL;
       if (!expect(p, TK_LBRACE, "'{' after type name")) return NULL;
       if (!check(p, TK_RBRACE)) {
         do {

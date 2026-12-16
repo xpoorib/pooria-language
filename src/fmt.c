@@ -129,6 +129,14 @@ static void fmt_type(Fmt *f, Type *t) {
     case TY_ERROR: buf_puts(&f->out, "Error"); return;
     default:
       buf_puts(&f->out, t->name ? t->name : "?");
+      if (t->ntargs > 0) {
+        buf_putc(&f->out, '[');
+        for (int i = 0; i < t->ntargs; i++) {
+          if (i) buf_puts(&f->out, ", ");
+          fmt_type(f, t->targs[i]);
+        }
+        buf_putc(&f->out, ']');
+      }
       return;
   }
 }
@@ -541,6 +549,14 @@ static int fmt_item(Fmt *f, Node *n, int ind) {
       emit_indent(f, ind);
       buf_puts(&f->out, "type ");
       buf_puts(&f->out, n->name ? n->name : "?");
+      if (n->n_tparams > 0) {
+        buf_putc(&f->out, '[');
+        for (int i = 0; i < n->n_tparams; i++) {
+          if (i) buf_puts(&f->out, ", ");
+          buf_puts(&f->out, n->tparams[i]);
+        }
+        buf_putc(&f->out, ']');
+      }
       buf_puts(&f->out, " {");
       for (int i = 0; i < n->n_items; i++) {
         if (i) buf_puts(&f->out, ",");
@@ -571,6 +587,14 @@ static int fmt_item(Fmt *f, Node *n, int ind) {
       emit_indent(f, ind);
       buf_puts(&f->out, "function ");
       buf_puts(&f->out, n->name ? n->name : "?");
+      if (n->n_tparams > 0) {
+        buf_putc(&f->out, '[');
+        for (int i = 0; i < n->n_tparams; i++) {
+          if (i) buf_puts(&f->out, ", ");
+          buf_puts(&f->out, n->tparams[i]);
+        }
+        buf_putc(&f->out, ']');
+      }
       if (!fmt_params(f, n)) return 0;
       if (n->ret) { buf_puts(&f->out, " as "); fmt_type(f, n->ret); }
       buf_puts(&f->out, "\n");

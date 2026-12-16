@@ -6,6 +6,8 @@ Ubuntu Clang, Windows MSYS2 UCRT64, macOS, ASan/UBSan+leaks,
 libFuzzer, VS Code — 7/7). Local gates at the same tree: `make test`
 rc=0 — unit **555/0**, pkg **149/0**, integration **88/88**, package
 **69/69**, examples **15/15**, spec **66/66**, fuzz 7/7;
+`make test-asan` rc=0. **Re-verified at the generics milestone (same
+day):** unit **589/0**, integration **93/93**, spec **75/75**,
 `make test-asan` rc=0.
 
 Every classification below was verified against the source file named
@@ -29,8 +31,8 @@ historical: where they disagree with this file, this file reflects
 
 | # | Subsystem | Status | Primary evidence |
 |---|-----------|--------|------------------|
-| 1 | Lexer / parser | Implemented | `tests/spec.sh` 66/66; unit parse suites |
-| 2 | Type system / sema | Partial (pre-generics) | unit 555/0; spec §5.1–§5.5; write-view residual in `docs/UPGRADE_AUDIT.md` |
+| 1 | Lexer / parser | Implemented | `tests/spec.sh` 75/75; unit parse suites |
+| 2 | Type system / sema | Partial (generics shipped; residual limits named) | unit 589/0; spec §5.1–§5.9; write-view residual in `docs/UPGRADE_AUDIT.md` |
 | 3 | Bytecode + verifier | Implemented | `POBC` v1 checks (`src/bc.c`, `src/verify.c`); `test_pbc_negative` |
 | 4 | VM execution | Implemented | unit runtime suites; spec §7 |
 | 5 | GC + memory accounting | Implemented | `test_runtime_hardening` (d)(e); ASan/leaks CI |
@@ -38,7 +40,7 @@ historical: where they disagree with this file, this file reflects
 | 7 | Closures / upvalues | Implemented | unit closure suites; hardening (a)(b) |
 | 8 | Records | Implemented | spec §5.4; PoC `examples/framework-readiness/` |
 | 9 | Modules / imports | Partial (F-9 bare-name) | multi-file PoC; `docs/UPGRADE_AUDIT.md` F-9 |
-| 10 | Generics | Missing | `docs/DESIGN-generics.md` (design only) |
+| 10 | Generics | Implemented | spec §5.9 (erased, invariant); unit sema battery + integration `generics*` + spec §5.9 cases |
 | 11 | Stdlib: IO/Strings/Collections/Math/Time | Implemented | `lib/*.por` + unit/integration coverage |
 | 12 | Stdlib: Files (+env) | Implemented | `6c00f3b`, spec §12.5, integration files-expansion |
 | 13 | Stdlib: Conversion | Implemented | `expect_*` ×7, spec §12.7 |
@@ -74,10 +76,12 @@ records are structural with exported types across files.
 
 Type system: `type_assignable` implements poison/eq, `Any` top,
 `Num ⊇ Int`, invariant `List`/`Map`, and permissive `Func`/`Error`
-(spec §5.3). **Gap (pre-generics)**: a `List[Any]` parameter view
-retains residual poisoning on writes — documented, pinned by tests,
-not weakened. **Gap**: no generics (`docs/DESIGN-generics.md` is a
-design, not an implementation).
+(spec §5.3). **Gap**: a `List[Any]` parameter view retains residual
+poisoning on writes — documented, pinned by tests, not weakened.
+**Generics ship** (spec §5.9): `type Box[T]`, `function f[T]`,
+unification-based inference, invariant type arguments, erasure at
+runtime; no constraints, no explicit call-site arguments, no generic
+anonymous functions (spec §10).
 
 Bytecode: `POBC` magic + version 1, structural verification before
 run; `por run`/`por build` reject malformed images
@@ -102,10 +106,19 @@ exercised by the framework PoC (11 modules, `por check` OK).
 (deferred by design, recorded in `docs/UPGRADE_AUDIT.md` and
 `SECURITY.md`) — import resolution is not a trust boundary.
 
-### 10. Generics — **Missing**
+### 10. Generics — **Implemented**
 
-No generic syntax, no monomorphization. Design only. Not advertised
-anywhere as working.
+`type Name[T, …]` and `function name[T, …]` with parametric checking
+(spec §5.9): arity-checked type references, record-literal and
+call-site inference by unification, invariant type arguments for
+mutable records, and full erasure (one record shape, one function
+body, dynamically tagged values — bytecode and verifier unchanged).
+Verified by unit sema batteries (accept and reject), integration
+`generics`/`generics-pair`/`generics-invariance-reject`/
+`generics-conflict-reject`, and nine spec §5.9 cases. **Not in 0.1**:
+constraints/traits, explicit call-site type arguments, generic
+anonymous functions, expected-type inference for return-only
+parameters (spec §10).
 
 ### 11–17. Standard library — **Implemented / Missing**
 
@@ -213,8 +226,8 @@ package/format tooling — demonstrated end-to-end by
 `examples/framework-readiness/` (live-verified 200/201/400/404/405,
 middleware header, config precedence, clean exit).
 
-The three structural blockers for larger frameworks are **async
-concurrency**, **database connectivity**, and **generics**, with
-**package signing** and **import confinement (F-9)** as the security
-follow-ups. Nothing in this file is marked Implemented without a test
+The structural blockers for larger frameworks are **async
+concurrency** and **database connectivity** (generics now ship per
+spec §5.9), with **package signing** and **import confinement (F-9)**
+as the security follow-ups. Nothing in this file is marked Implemented without a test
 that runs in `make test` or CI.

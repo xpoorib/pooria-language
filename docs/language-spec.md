@@ -183,7 +183,7 @@ fix NAME as Text = "nobody"   # INVALID — no `=`; use `be`
 ### 4.2 Functions
 
 ```
-func_decl := "function" IDENT "(" [ params ] ")" [ "as" type ] block "end"
+func_decl := "function" IDENT [ tparams ] "(" [ params ] ")" [ "as" type ] block "end"
 params    := param { "," param }
 param     := IDENT "as" type
 ```
@@ -392,6 +392,74 @@ coercion.
   inside the closure are visible outside for as long as the closure lives.
 * Names resolve innermost-out, then to prelude builtins (§7.1), otherwise the
   compile fails.
+
+### 5.9 Generic declarations
+
+Named type and function declarations may declare **type parameters**:
+
+```
+type Box[T] { v as T, tag as Text }
+type Pair[A, B] { left as A, right as B }
+function id[T](x as T) as T
+  return x.
+end
+function make_pair[A, B](a as A, b as B) as Pair[A, B]
+  return Pair { left: a, right: b }.
+end
+```
+
+Rules:
+
+* **Where they may appear**: on `type` and `function` declarations only.
+  Anonymous functions have no parameter list of their own; their bodies
+  see the enclosing declaration's parameters (type declarations are
+  top level, so an anonymous function inside a generic function sees
+  that function's parameters).
+* **Names**: parameters are identifiers that may not repeat and may not
+  shadow a built-in type name (`Int`, `Num`, `Bool`, `Text`, `Void`,
+  `Nil`, `Any`, `Func`, `Error`, `List`, `Map`) — the parser rejects
+  both violations.
+* **References**: `Name[Args]` in any type position resolves `Name` to a
+  record declaration and requires exactly as many arguments as the
+  declaration has parameters; the arguments are resolved recursively.
+  Built-in types take no arguments. Inside the declaration, each
+  parameter name is in scope in field types, parameter types and the
+  return type, and denotes an abstract type variable.
+* **Record-literal inference**: `Box { v: 1 }` binds `T` by unifying
+  each provided field's value type with the corresponding field type
+  (recursively through `List`/`Map`/nested record arguments). Every
+  parameter must be determined by some field; otherwise the compile
+  fails with `cannot infer type parameter`.
+* **Call inference**: a call binds the function's parameters from the
+  argument types with the same unification, then checks each argument
+  against the *substituted* parameter type and derives the return type
+  from the substituted return type. A parameter that no argument
+  determines and that appears in the return type is an error
+  (`cannot infer type parameter ... for call to ...`); there are no
+  explicit call-site type arguments in 0.1 (`f[Int](x)` is not
+  syntax).
+* **Checking is parametric**: the body is checked once, with every
+  parameter abstract. A value of type `T` may be stored, passed where
+  `T` (or `Any`) is expected, compared, converted with `to_text`/
+  `type_of`, and returned — nothing else: `Any` does not flow *into*
+  `T`, arithmetic and ordering on `T` are rejected, and assigning `Int`
+  to `T` fails unless `T` was inferred as `Int`.
+* **Variance**: generic record types are **invariant** in their type
+  arguments, like `List`/`Map`: `Box[Int]` is not assignable to
+  `Box[Text]` (records are mutable). `Box[Num]` does not accept
+  `Box[Int]` either — there is no covariant widening of type
+  arguments.
+* **Inference conflict**: if two arguments bind the same parameter to
+  different types (`two(1, "s")` for `two[T](a as T, b as T)`), the
+  compile fails with `type parameter ... inferred as both ...`.
+* **Runtime model**: type parameters are **erased**. One record shape
+  and one function body are compiled per declaration; values carry
+  their dynamic tags at runtime exactly as for untyped code, and all
+  checking above happens before execution. No monomorphised copies are
+  emitted, and bytecode (§9) is unchanged by generics.
+* **Not in 0.1**: constraints/traits on parameters, generic anonymous
+  functions, explicit call-site type arguments, and inference from the
+  expected type when no argument determines a parameter (see §10).
 
 ---
 
@@ -634,11 +702,12 @@ which walks the recovered-or-failed parse, reports every error it finds.
 ## 10. Reserved for future versions (NOT in 0.1)
 
 The following are deliberately out of scope for 0.1 and must not be claimed
-as working: `finally` blocks, nullable types (`T?`), generics beyond the
-built-in `List`/`Map`, operator overloading, methods on records, `import`
-renaming, the debugger, a linter and a standalone language server
-(`por lsp`). See `ROADMAP.md`. (`por fmt` and `por test` ship and are
-tested as of the Phase-4 tooling work.)
+as working: `finally` blocks, nullable types (`T?`), generic constraints/
+traits, explicit call-site type arguments, generic anonymous functions,
+operator overloading, methods on records, `import` renaming, the debugger
+and a standalone language server (`por lsp`). See `ROADMAP.md`.
+(Shipped and tested: `por fmt`, `por test`, `por lint`, `por doc`,
+`por clean`, and the generic declarations of §5.9.)
 
 ---
 
@@ -648,10 +717,11 @@ tested as of the Phase-4 tooling work.)
 program      := { item }
 item         := use_stmt | type_decl | func_decl | stmt
 use_stmt     := "use" ( IDENT | STRING ) "."
-type_decl    := "type" IDENT "{" [ field { "," field } ] "}"
+type_decl    := "type" IDENT [ tparams ] "{" [ field { "," field } ] "}"
+tparams      := "[" IDENT { "," IDENT } "]"
 field        := IDENT "as" type
 native_decl  := "native" IDENT "(" [ params ] ")" [ "as" type ] "."
-func_decl    := "function" IDENT "(" [ params ] ")" [ "as" type ] block "end"
+func_decl    := "function" IDENT [ tparams ] "(" [ params ] ")" [ "as" type ] block "end"
 params       := param { "," param }
 param        := IDENT "as" type
 type         := ( "Int" | "Num" | "Bool" | "Text" | "Void" | "Nil"

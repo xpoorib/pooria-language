@@ -11,7 +11,8 @@ typedef enum {
   TY_INT, TY_NUM, TY_BOOL, TY_TEXT, TY_VOID, TY_NIL,
   TY_ANY, TY_FUNC, TY_ERROR,
   TY_LIST, TY_MAP, TY_RECORD, TY_MODULE,
-  TY_NAMED,  /* unresolved name (pre-sema) */
+  TY_NAMED,  /* unresolved name (pre-sema), may carry targs */
+  TY_PARAM,  /* type variable T inside a generic declaration (post-sema) */
   TY_POISON  /* error marker: suppresses cascading diagnostics */
 } TypeKind;
 
@@ -22,9 +23,12 @@ typedef struct Type Type;
 struct Type {
   TypeKind kind;
   Type *arg0, *arg1;    /* List: arg0=elem. Map: arg0=key, arg1=value. */
-  char *name;           /* TY_NAMED / TY_RECORD display name */
+  char *name;           /* TY_NAMED / TY_RECORD / TY_PARAM display name */
   RecordDef *rec;       /* TY_RECORD */
   ModuleInfo *mi;       /* TY_MODULE */
+  Type **targs;         /* TY_RECORD/TY_NAMED: bound type arguments
+                           (Box[Int]); NULL + ntargs==0 for plain types */
+  int ntargs;
 };
 
 typedef struct {
@@ -32,6 +36,8 @@ typedef struct {
   Type **ptypes;        /* borrowed from Node */
   int nparams;
   Type *ret;
+  char **tparams;       /* generic parameter names; NULL if not generic */
+  int n_tparams;
 } FuncSig;
 
 struct RecordDef {
@@ -40,6 +46,8 @@ struct RecordDef {
   int *field_len;
   int nfields;
   Type **field_types;   /* compiler side; NULL at runtime */
+  char **tparams;       /* generic parameter names (Box[T]); may be NULL */
+  int n_tparams;
   int global_idx;       /* index in the image record table */
   ModuleInfo *owner;
 };
@@ -109,6 +117,7 @@ struct Node {
 
   Type **ptypes; int nparams;    /* function signature */
   Type *ret;
+  char **tparams; int n_tparams; /* generic parameters (decl forms) */
 
   /* --- sema annotations --- */
   ResKind res;
@@ -143,6 +152,8 @@ Type *type_map(Arena *a, Type *k, Type *v);
 Type *type_record(Arena *a, RecordDef *rec);
 Type *type_module(Arena *a, ModuleInfo *mi);
 Type *type_named(Arena *a, const char *name);
+Type *type_param(Arena *a, const char *name);  /* generic type variable */
+Type *type_record_targs(Arena *a, RecordDef *rec, Type **targs, int n);
 
 int type_eq(Type *x, Type *y);          /* structural equality */
 int type_compatible(Type *want, Type *got); /* spec §5.3 "want accepts got" */
