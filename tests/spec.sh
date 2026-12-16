@@ -434,5 +434,48 @@ reject_msg "5.9 parameters may not shadow built-ins" "shadows a built-in"   'fun
   return x.
 end'
 
+# --- 12.10 Binary -------------------------------------------------------
+run_ok "12.10 u32 little-endian round trip" "305419896 78563412"   'use Binary.
+let e be Binary.encode_int(305419896, 4, false, true).
+print(to_text(Binary.decode_int(e, 0, 4, false, true)) + " " + Binary.to_hex(e)).'
+run_ok "12.10 u32 big-endian round trip" "305419896 12345678"   'use Binary.
+let e be Binary.encode_int(305419896, 4, false, false).
+print(to_text(Binary.decode_int(e, 0, 4, false, false)) + " " + Binary.to_hex(e)).'
+run_ok "12.10 signed i16 round trip" "-2 feff"   'use Binary.
+let e be Binary.encode_int(-2, 2, true, true).
+print(to_text(Binary.decode_int(e, 0, 2, true, true)) + " " + Binary.to_hex(e)).'
+run_ok "12.10 crc32 IEEE vector" "3421780262"   'use Binary.
+print(to_text(Binary.crc32(Binary.str_bytes("123456789")))).'
+run_ok "12.10 hex round trip" "deadbeef"   'use Binary.
+print(Binary.to_hex(Binary.from_hex("deadbeef"))).'
+run_ok "12.10 utf8 round trip" "héllo"   'use Binary.
+print(Binary.bytes_str(Binary.str_bytes("héllo"))).'
+run_ok "12.10 f64 and f32 round trip" "3.5 0000003f"   'use Binary.
+let a be Binary.encode_float(3.5, 8, true).
+let b be Binary.encode_float(0.5, 4, true).
+print(to_text(Binary.decode_float(a, 0, 8, true)) + " " + Binary.to_hex(b)).'
+run_ok "12.10 file handle round trip" "5 104 101"   'use Binary.
+use Files.
+let p be "/tmp/spec_bin.dat".
+let h be Binary.open(p, "write").
+Binary.write(h, Binary.str_bytes("hello")).
+Binary.close(h).
+let r be Binary.open(p, "read").
+print(to_text(Binary.size(r)) + " " + to_text(Binary.read(r, 1)[0]) + " " + to_text(Binary.read(r, 1)[0])).
+Binary.close(r).
+Files.remove(p).'
+fault_msg "12.10 encode range fault" "does not fit"   'use Binary.
+let x be Binary.encode_int(300, 1, false, true).'
+fault_msg "12.10 decode bounds fault" "need 4 byte(s)"   'use Binary.
+let x be Binary.decode_int([1, 2], 0, 4, false, true).'
+fault_msg "12.10 invalid utf8 fault" "invalid UTF-8"   'use Binary.
+let x be Binary.bytes_str([255]).'
+fault_msg "12.10 odd hex fault" "odd-length"   'use Binary.
+let x be Binary.from_hex("abc").'
+fault_msg "12.10 closed handle fault" "invalid handle"   'use Binary.
+let h be Binary.open("/tmp/spec_bin2.dat", "write").
+Binary.close(h).
+let x be Binary.read(h, 1).'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -19,6 +19,7 @@
 #include "json.h"
 #include "fs.h"
 #include "net.h"
+#include "binio.h"
 #include <errno.h>
 #include "http.h"
 
@@ -1565,6 +1566,516 @@ static Value n_fs_env_set(VM *vm, Value *args, int argc) {
   return val_nil();
 }
 
+
+/* ---- binary I/O (spec 12.10) ------------------------------------------ */
+
+/* Convert a List[Int] argument into a freshly malloc'd byte buffer.
+ * Every element must be an Int in 0..255; failures raise and leave
+ * *out untouched. Caller frees *out. */
+static int bin_list_bytes(VM *vm, const char *fn, int idx, Value v,
+                          unsigned char **out, size_t *n) {
+  if (!arg_is(&v, 1, 0, OBJ_LIST)) { bad_arg(vm, fn, idx, "List[Int]"); return 0; }
+  List *l = (List *)v.o;
+  if (l->len > BIN_MAX_WRITE) {
+    vm_raise_msg(vm, "fault", "%s: too many bytes (max %d)", fn, BIN_MAX_WRITE);
+    return 0;
+  }
+  size_t count = (size_t)l->len;
+  unsigned char *buf = (unsigned char *)malloc(count ? count : 1);
+  if (!buf) {
+    vm_raise_msg(vm, "fault", "%s: out of memory", fn);
+    return 0;
+  }
+  for (int i = 0; i < l->len; i++) {
+    Value e = l->items[i];
+    if (e.tag != VAL_INT || e.i < 0 || e.i > 255) {
+      vm_raise_msg(vm, "fault", "%s: element %d must be a byte 0..255", fn, i);
+      free(buf);
+      return 0;
+    }
+    buf[i] = (unsigned char)e.i;
+  }
+  *out = buf;
+  *n = count;
+  return 1;
+}
+
+static Value bin_bytes_list(VM *vm, const unsigned char *b, size_t n) {
+  List *l = list_new(vm, n ? (int)n : 0);
+  vm_push(vm, val_obj(l));
+  for (size_t i = 0; i < n; i++) list_push_value(vm, l, val_int(b[i]));
+  vm_pop(vm);
+  return val_obj(l);
+}
+
+static int bin_host_le(void) {
+  uint16_t x = 1;
+  return *(unsigned char *)&x == 1;
+}
+
+static Value n_bin_open(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "bin_open", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "bin_open", 1, "Text"); return val_nil(); }
+  char err[256];
+  int h = bin_open(((Str *)args[0].o)->bytes, ((Str *)args[1].o)->bytes,
+                   err, sizeof err);
+  if (h < 0) {
+    vm_raise_msg(vm, "io", "bin_open: %s", err);
+    return val_nil();
+  }
+  return val_int(h);
+}
+
+static Value n_bin_close(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_close", 0, "Int"); return val_nil(); }
+  if (!bin_valid((int)args[0].i, 0, 0)) {
+    vm_raise_msg(vm, "fault", "bin_close: invalid or closed handle");
+    return val_nil();
+  }
+  (void)bin_close((int)args[0].i);
+  return val_nil();
+}
+
+static Value n_bin_size(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_size", 0, "Int"); return val_nil(); }
+  long long sz;
+  if (!bin_valid((int)args[0].i, 0, 0) || bin_size((int)args[0].i, &sz) != 0) {
+    vm_raise_msg(vm, "io", "bin_size: invalid handle or I/O error");
+    return val_nil();
+  }
+  return val_int(sz);
+}
+
+static Value n_bin_tell(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_tell", 0, "Int"); return val_nil(); }
+  long long pos;
+  if (!bin_valid((int)args[0].i, 0, 0) || bin_tell((int)args[0].i, &pos) != 0) {
+    vm_raise_msg(vm, "io", "bin_tell: invalid handle or I/O error");
+    return val_nil();
+  }
+  return val_int(pos);
+}
+
+static Value n_bin_seek(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_seek", 0, "Int"); return val_nil(); }
+  if (args[1].tag != VAL_INT) { bad_arg(vm, "bin_seek", 1, "Int"); return val_nil(); }
+  if (!arg_is(args, argc, 2, OBJ_STR)) { bad_arg(vm, "bin_seek", 2, "Text"); return val_nil(); }
+  const char *w = ((Str *)args[2].o)->bytes;
+  int whence;
+  if (strcmp(w, "start") == 0) whence = BIN_SEEK_START;
+  else if (strcmp(w, "current") == 0) whence = BIN_SEEK_CURRENT;
+  else if (strcmp(w, "end") == 0) whence = BIN_SEEK_END;
+  else {
+    vm_raise_msg(vm, "fault", "bin_seek: whence must be start|current|end");
+    return val_nil();
+  }
+  if (!bin_valid((int)args[0].i, 0, 0) ||
+      bin_seek((int)args[0].i, args[1].i, whence) != 0) {
+    vm_raise_msg(vm, "io", "bin_seek: invalid handle or seek failed");
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_bin_read(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_read", 0, "Int"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 0 || args[1].i > BIN_MAX_READ) {
+    vm_raise_msg(vm, "fault", "bin_read: count must be 0..%d", BIN_MAX_READ);
+    return val_nil();
+  }
+  size_t n = (size_t)args[1].i;
+  unsigned char *buf = (unsigned char *)malloc(n ? n : 1);
+  if (!buf) { vm_raise_msg(vm, "fault", "bin_read: out of memory"); return val_nil(); }
+  long long got = 0;
+  if (!bin_valid((int)args[0].i, 1, 0) ||
+      bin_read((int)args[0].i, buf, n, &got) != 0) {
+    free(buf);
+    vm_raise_msg(vm, "io", "bin_read: invalid handle, not open for reading, or I/O error");
+    return val_nil();
+  }
+  Value out = bin_bytes_list(vm, buf, (size_t)got);
+  free(buf);
+  return out;
+}
+
+static Value n_bin_read_at(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_read_at", 0, "Int"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 0) { bad_arg(vm, "bin_read_at", 1, "Int"); return val_nil(); }
+  if (args[2].tag != VAL_INT || args[2].i < 0 || args[2].i > BIN_MAX_READ) {
+    vm_raise_msg(vm, "fault", "bin_read_at: count must be 0..%d", BIN_MAX_READ);
+    return val_nil();
+  }
+  size_t n = (size_t)args[2].i;
+  unsigned char *buf = (unsigned char *)malloc(n ? n : 1);
+  if (!buf) { vm_raise_msg(vm, "fault", "bin_read_at: out of memory"); return val_nil(); }
+  long long got = 0;
+  if (!bin_valid((int)args[0].i, 1, 0) ||
+      bin_read_at((int)args[0].i, args[1].i, buf, n, &got) != 0) {
+    free(buf);
+    vm_raise_msg(vm, "io", "bin_read_at: invalid handle or I/O error");
+    return val_nil();
+  }
+  Value out = bin_bytes_list(vm, buf, (size_t)got);
+  free(buf);
+  return out;
+}
+
+static Value n_bin_write(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_write", 0, "Int"); return val_nil(); }
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_write", 1, args[1], &buf, &n)) return val_nil();
+  long long wrote = 0;
+  if (!bin_valid((int)args[0].i, 0, 1) ||
+      bin_write((int)args[0].i, buf, n, &wrote) != 0) {
+    free(buf);
+    vm_raise_msg(vm, "io", "bin_write: invalid handle, not open for writing, or short write");
+    return val_nil();
+  }
+  free(buf);
+  return val_int(wrote);
+}
+
+static Value n_bin_write_at(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_write_at", 0, "Int"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 0) { bad_arg(vm, "bin_write_at", 1, "Int"); return val_nil(); }
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_write_at", 2, args[2], &buf, &n)) return val_nil();
+  long long wrote = 0;
+  if (!bin_valid((int)args[0].i, 0, 1) ||
+      bin_write_at((int)args[0].i, args[1].i, buf, n, &wrote) != 0) {
+    free(buf);
+    vm_raise_msg(vm, "io", "bin_write_at: invalid handle, not open for writing, or short write");
+    return val_nil();
+  }
+  free(buf);
+  return val_int(wrote);
+}
+
+static Value n_bin_truncate(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_truncate", 0, "Int"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 0) { bad_arg(vm, "bin_truncate", 1, "Int"); return val_nil(); }
+  if (!bin_valid((int)args[0].i, 0, 1) ||
+      bin_truncate((int)args[0].i, args[1].i) != 0) {
+    vm_raise_msg(vm, "io", "bin_truncate: invalid handle or truncate failed");
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_bin_flush(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_flush", 0, "Int"); return val_nil(); }
+  if (!bin_valid((int)args[0].i, 0, 0) || bin_flush((int)args[0].i) != 0) {
+    vm_raise_msg(vm, "io", "bin_flush: invalid handle or flush failed");
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_bin_sync(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_sync", 0, "Int"); return val_nil(); }
+  if (!bin_valid((int)args[0].i, 0, 0) || bin_sync((int)args[0].i) != 0) {
+    vm_raise_msg(vm, "io", "bin_sync: invalid handle or sync failed");
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_bin_encode_int(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT) { bad_arg(vm, "bin_encode_int", 0, "Int"); return val_nil(); }
+  if (args[1].tag != VAL_INT || (args[1].i != 1 && args[1].i != 2 &&
+                                 args[1].i != 4 && args[1].i != 8)) {
+    vm_raise_msg(vm, "fault", "bin_encode_int: width must be 1, 2, 4 or 8");
+    return val_nil();
+  }
+  if (args[2].tag != VAL_BOOL) { bad_arg(vm, "bin_encode_int", 2, "Bool"); return val_nil(); }
+  if (args[3].tag != VAL_BOOL) { bad_arg(vm, "bin_encode_int", 3, "Bool"); return val_nil(); }
+  int width = (int)args[1].i;
+  int is_signed = args[2].b;
+  int little = args[3].b;
+  int64_t v = args[0].i;
+  if (!is_signed) {
+    if (v < 0) {
+      vm_raise_msg(vm, "fault", "bin_encode_int: unsigned value must be >= 0");
+      return val_nil();
+    }
+    if (width < 8) {
+      uint64_t max = (width == 8) ? 0 : ((1ULL << (8 * width)) - 1ULL);
+      if ((uint64_t)v > max) {
+        vm_raise_msg(vm, "fault", "bin_encode_int: value %lld does not fit in %d unsigned byte(s)",
+                     (long long)v, width);
+        return val_nil();
+      }
+    }
+  } else {
+    int bits = 8 * width;
+    if (width < 8) {
+      int64_t min = -((int64_t)1 << (bits - 1));
+      int64_t max = ((int64_t)1 << (bits - 1)) - 1;
+      if (v < min || v > max) {
+        vm_raise_msg(vm, "fault", "bin_encode_int: value %lld does not fit in %d signed byte(s)",
+                     (long long)v, width);
+        return val_nil();
+      }
+    }
+  }
+  uint64_t u = (uint64_t)v;
+  unsigned char b[8];
+  for (int i = 0; i < width; i++) b[i] = (unsigned char)((u >> (8 * i)) & 0xFFu);
+  if (!little) {
+    for (int i = 0; i < width / 2; i++) {
+      unsigned char t = b[i]; b[i] = b[width - 1 - i]; b[width - 1 - i] = t;
+    }
+  }
+  return bin_bytes_list(vm, b, (size_t)width);
+}
+
+static Value n_bin_decode_int(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_decode_int", 0, args[0], &buf, &n)) return val_nil();
+  if (args[1].tag != VAL_INT || args[1].i < 0) { free(buf); bad_arg(vm, "bin_decode_int", 1, "Int"); return val_nil(); }
+  if (args[2].tag != VAL_INT || (args[2].i != 1 && args[2].i != 2 &&
+                                 args[2].i != 4 && args[2].i != 8)) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_decode_int: width must be 1, 2, 4 or 8");
+    return val_nil();
+  }
+  if (args[3].tag != VAL_BOOL) { free(buf); bad_arg(vm, "bin_decode_int", 3, "Bool"); return val_nil(); }
+  if (args[4].tag != VAL_BOOL) { free(buf); bad_arg(vm, "bin_decode_int", 4, "Bool"); return val_nil(); }
+  int width = (int)args[2].i;
+  int is_signed = args[3].b;
+  int little = args[4].b;
+  size_t off = (size_t)args[1].i;
+  if (off + (size_t)width > n) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_decode_int: need %d byte(s) at offset %lld, have %zu",
+                 width, (long long)args[1].i, n - (off > n ? n : off));
+    return val_nil();
+  }
+  const unsigned char *p = buf + off;
+  uint64_t u = 0;
+  for (int i = 0; i < width; i++) {
+    unsigned char byte = little ? p[i] : p[width - 1 - i];
+    u |= (uint64_t)byte << (8 * i);
+  }
+  free(buf);
+  if (is_signed && width < 8) {
+    int bits = 8 * width;
+    if (u & (1ULL << (bits - 1))) u |= ~0ULL << bits;
+    return val_int((int64_t)u);
+  }
+  if (!is_signed && u > (uint64_t)INT64_MAX) {
+    vm_raise_msg(vm, "fault", "bin_decode_int: value does not fit in Int");
+    return val_nil();
+  }
+  return val_int((int64_t)u);
+}
+
+static Value n_bin_encode_float(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_NUM && args[0].tag != VAL_INT) {
+    bad_arg(vm, "bin_encode_float", 0, "Num");
+    return val_nil();
+  }
+  if (args[1].tag != VAL_INT || (args[1].i != 4 && args[1].i != 8)) {
+    vm_raise_msg(vm, "fault", "bin_encode_float: width must be 4 or 8");
+    return val_nil();
+  }
+  if (args[2].tag != VAL_BOOL) { bad_arg(vm, "bin_encode_float", 2, "Bool"); return val_nil(); }
+  double d = args[0].tag == VAL_NUM ? args[0].n : (double)args[0].i;
+  int width = (int)args[1].i;
+  int little = args[2].b;
+  unsigned char b[8];
+  if (width == 4) {
+    float f = (float)d; /* documented: f32 precision/range follows IEEE 754 */
+    uint32_t bits;
+    memcpy(&bits, &f, 4);
+    for (int i = 0; i < 4; i++) b[i] = (unsigned char)((bits >> (8 * i)) & 0xFFu);
+    if (!little) { unsigned char t; t=b[0]; b[0]=b[3]; b[3]=t; t=b[1]; b[1]=b[2]; b[2]=t; }
+  } else {
+    uint64_t bits;
+    memcpy(&bits, &d, 8);
+    for (int i = 0; i < 8; i++) b[i] = (unsigned char)((bits >> (8 * i)) & 0xFFu);
+    if (!little) {
+      for (int i = 0; i < 4; i++) { unsigned char t = b[i]; b[i] = b[7 - i]; b[7 - i] = t; }
+    }
+  }
+  return bin_bytes_list(vm, b, (size_t)width);
+}
+
+static Value n_bin_decode_float(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_decode_float", 0, args[0], &buf, &n)) return val_nil();
+  if (args[1].tag != VAL_INT || args[1].i < 0) { free(buf); bad_arg(vm, "bin_decode_float", 1, "Int"); return val_nil(); }
+  if (args[2].tag != VAL_INT || (args[2].i != 4 && args[2].i != 8)) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_decode_float: width must be 4 or 8");
+    return val_nil();
+  }
+  if (args[3].tag != VAL_BOOL) { free(buf); bad_arg(vm, "bin_decode_float", 3, "Bool"); return val_nil(); }
+  int width = (int)args[2].i;
+  int little = args[3].b;
+  size_t off = (size_t)args[1].i;
+  if (off + (size_t)width > n) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_decode_float: need %d byte(s) at offset, have %zu", width, n);
+    return val_nil();
+  }
+  const unsigned char *p = buf + off;
+  double d;
+  if (width == 4) {
+    uint32_t bits = 0;
+    for (int i = 0; i < 4; i++) {
+      unsigned char byte = little ? p[i] : p[3 - i];
+      bits |= (uint32_t)byte << (8 * i);
+    }
+    float f;
+    memcpy(&f, &bits, 4);
+    d = (double)f;
+  } else {
+    uint64_t bits = 0;
+    for (int i = 0; i < 8; i++) {
+      unsigned char byte = little ? p[i] : p[7 - i];
+      bits |= (uint64_t)byte << (8 * i);
+    }
+    memcpy(&d, &bits, 8);
+  }
+  free(buf);
+  (void)bin_host_le; /* host order is irrelevant: encode/decode are explicit */
+  return val_num(d);
+}
+
+static Value n_bin_crc32(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_crc32", 0, args[0], &buf, &n)) return val_nil();
+  uint32_t c = bin_crc32(buf, n);
+  free(buf);
+  return val_int((int64_t)c);
+}
+
+static Value n_bin_str_bytes(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "bin_str_bytes", 0, "Text"); return val_nil(); }
+  Str *s = (Str *)args[0].o;
+  return bin_bytes_list(vm, (const unsigned char *)s->bytes, (size_t)s->len);
+}
+
+/* Strict UTF-8: reject overlong forms, surrogates and > U+10FFFF. */
+static int utf8_valid(const unsigned char *p, size_t n, size_t *bad_at) {
+  size_t i = 0;
+  while (i < n) {
+    unsigned char c = p[i];
+    size_t need;
+    if (c < 0x80) { i++; continue; }
+    else if (c >= 0xC2 && c <= 0xDF) need = 1;
+    else if (c == 0xE0) need = 2;
+    else if (c >= 0xE1 && c <= 0xEC) need = 2;
+    else if (c == 0xED) need = 2;
+    else if (c >= 0xEE && c <= 0xEF) need = 2;
+    else if (c == 0xF0) need = 3;
+    else if (c >= 0xF1 && c <= 0xF3) need = 3;
+    else if (c == 0xF4) need = 3;
+    else { *bad_at = i; return 0; }
+    if (i + need >= n + 0 && i + need > n - 1) { *bad_at = i; return 0; }
+    for (size_t k = 1; k <= need; k++) {
+      if ((p[i + k] & 0xC0) != 0x80) { *bad_at = i; return 0; }
+    }
+    /* overlong / surrogate / range checks on the lead+cont bytes */
+    if (c == 0xE0 && p[i + 1] < 0xA0) { *bad_at = i; return 0; }
+    if (c == 0xED && p[i + 1] >= 0xA0) { *bad_at = i; return 0; }
+    if (c == 0xF0 && p[i + 1] < 0x90) { *bad_at = i; return 0; }
+    if (c == 0xF4 && p[i + 1] > 0x8F) { *bad_at = i; return 0; }
+    i += need + 1;
+  }
+  return 1;
+}
+
+static Value n_bin_bytes_str(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_bytes_str", 0, args[0], &buf, &n)) return val_nil();
+  size_t bad = 0;
+  if (!utf8_valid(buf, n, &bad)) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_bytes_str: invalid UTF-8 at byte %zu", bad);
+    return val_nil();
+  }
+  Str *s = str_new(vm, (char *)buf, (int)n);
+  free(buf);
+  return val_obj(s);
+}
+
+static Value n_bin_to_hex(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_to_hex", 0, args[0], &buf, &n)) return val_nil();
+  static const char *hexd = "0123456789abcdef";
+  /* build in malloc first: str_new copies `len` bytes, and reading
+   * that many bytes from a short literal would overrun it */
+  char *out = (char *)malloc(n ? n * 2 : 1);
+  if (!out) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_to_hex: out of memory");
+    return val_nil();
+  }
+  for (size_t i = 0; i < n; i++) {
+    out[2 * i] = hexd[buf[i] >> 4];
+    out[2 * i + 1] = hexd[buf[i] & 0xF];
+  }
+  free(buf);
+  Str *s = str_new(vm, out, (int)(n * 2));
+  free(out);
+  return val_obj(s);
+}
+
+static Value n_bin_from_hex(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "bin_from_hex", 0, "Text"); return val_nil(); }
+  Str *s = (Str *)args[0].o;
+  if (s->len % 2 != 0) {
+    vm_raise_msg(vm, "fault", "bin_from_hex: odd-length hex string");
+    return val_nil();
+  }
+  size_t n = (size_t)s->len / 2;
+  unsigned char *buf = (unsigned char *)malloc(n ? n : 1);
+  if (!buf) { vm_raise_msg(vm, "fault", "bin_from_hex: out of memory"); return val_nil(); }
+  for (size_t i = 0; i < n; i++) {
+    int hi = -1, lo = -1;
+    unsigned char a = (unsigned char)s->bytes[2 * i];
+    unsigned char b = (unsigned char)s->bytes[2 * i + 1];
+    if (a >= '0' && a <= '9') hi = a - '0';
+    else if (a >= 'a' && a <= 'f') hi = a - 'a' + 10;
+    else if (a >= 'A' && a <= 'F') hi = a - 'A' + 10;
+    if (b >= '0' && b <= '9') lo = b - '0';
+    else if (b >= 'a' && b <= 'f') lo = b - 'a' + 10;
+    else if (b >= 'A' && b <= 'F') lo = b - 'A' + 10;
+    if (hi < 0 || lo < 0) {
+      free(buf);
+      vm_raise_msg(vm, "fault", "bin_from_hex: invalid hex digit at position %zu", 2 * i);
+      return val_nil();
+    }
+    buf[i] = (unsigned char)((hi << 4) | lo);
+  }
+  Value out = bin_bytes_list(vm, buf, n);
+  free(buf);
+  return out;
+}
+
 static const NativeEntry TABLE[] = {
   /* prelude */
   {"print", n_print, 1},
@@ -1626,6 +2137,18 @@ static const NativeEntry TABLE[] = {
   {"fs_is_dir", n_fs_is_dir, 1}, {"fs_list", n_fs_list, 1},
   {"now_ms", n_now_ms, 0}, {"clock_s", n_clock_s, 0},
   {"sleep_ms", n_sleep_ms, 1}, {"date_map", n_date_map, 0},
+  /* binary I/O (spec 12.10) */
+  {"bin_open", n_bin_open, 2}, {"bin_close", n_bin_close, 1},
+  {"bin_size", n_bin_size, 1}, {"bin_tell", n_bin_tell, 1},
+  {"bin_seek", n_bin_seek, 3}, {"bin_read", n_bin_read, 2},
+  {"bin_read_at", n_bin_read_at, 3}, {"bin_write", n_bin_write, 2},
+  {"bin_write_at", n_bin_write_at, 3}, {"bin_truncate", n_bin_truncate, 2},
+  {"bin_flush", n_bin_flush, 1}, {"bin_sync", n_bin_sync, 1},
+  {"bin_encode_int", n_bin_encode_int, 4}, {"bin_decode_int", n_bin_decode_int, 5},
+  {"bin_encode_float", n_bin_encode_float, 3}, {"bin_decode_float", n_bin_decode_float, 4},
+  {"bin_crc32", n_bin_crc32, 1}, {"bin_str_bytes", n_bin_str_bytes, 1},
+  {"bin_bytes_str", n_bin_bytes_str, 1}, {"bin_to_hex", n_bin_to_hex, 1},
+  {"bin_from_hex", n_bin_from_hex, 1},
   {NULL, NULL, 0}
 };
 

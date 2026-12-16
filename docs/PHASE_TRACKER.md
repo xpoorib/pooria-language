@@ -537,3 +537,19 @@ run the integration suite with `bash`.
 - **Generics milestone CI**: PR #15 run `49736071209` **7/7 PASS
   @`6ec05ec`** (Ubuntu GCC, Ubuntu Clang, Windows MSYS2 UCRT64,
   macOS, ASan/UBSan+leaks, libFuzzer smoke, VS Code extension).
+- **Mission P1 — Binary I/O implemented (spec §12.10)**:
+  `src/binio.{h,c}` (64-handle stdio registry, 64-bit seek,
+  truncate, flush/sync, CRC-32) + 21 natives in `src/natives.c`
+  (handles, explicit-endian int/float encode/decode, UTF-8, hex) +
+  `lib/Binary.por` (11th stdlib module) + spec §12.10 + ecosystem
+  readiness audit (`docs/POORIA_ECOSYSTEM_READINESS_AUDIT.md`).
+  Tests: unit 589 → **625** (C-level handle lifecycle, position
+  preservation, use-after-close, CRC vector), integration 93 →
+  **98** (256-byte pattern persistence across two processes,
+  catchable faults), spec 75 → **88**. ASan found and fixed a real
+  `str_new` literal overrun in `to_hex` (global-buffer-overflow).
+  VS Code fixtures regenerated: **11 modules / 214 symbols**, 89
+  passing. Full suite + `make test-asan` rc=0.
+  Workspace HEAD reset recurred (stranded at `efef743`, tip object
+  missing locally): recovered via `git add -A` → fetch tip →
+  `git reset --soft <tip>` → verified staged diff = only new work.

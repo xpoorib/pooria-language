@@ -960,5 +960,87 @@ case "$out" in
   *) fail=$((fail+1)); echo "FAIL generics-invariance-message: $out" ;;
 esac
 
+# --- binary I/O (spec 12.10) -------------------------------------------
+cat > "$TMP/bin1.por" <<EOF
+use Binary.
+let path be "$TMP/bin.dat".
+let h be Binary.open(path, "write").
+let pat be "".
+let i be 0.
+while i < 256 do
+  set pat to pat + Binary.to_hex([i]).
+  set i to i + 1.
+end
+let w be Binary.write(h, Binary.from_hex(pat)).
+Binary.sync(h).
+Binary.close(h).
+let r be Binary.open(path, "read").
+let a be Binary.read_at(r, 0, 64).
+print(Binary.to_hex(a)).
+let b be Binary.read(r, 8).
+print(Binary.to_hex(b)).
+print("tell=" + to_text(Binary.tell(r))).
+let e be Binary.encode_int(305419896, 4, false, true).
+print(Binary.to_hex(e)).
+print(to_text(Binary.decode_int(e, 0, 4, false, true))).
+let be2 be Binary.encode_int(305419896, 4, false, false).
+print(Binary.to_hex(be2)).
+let s16 be Binary.encode_int(-2, 2, true, true).
+print(Binary.to_hex(s16)).
+print(to_text(Binary.decode_int(s16, 0, 2, true, true))).
+print(to_text(Binary.crc32(Binary.str_bytes("123456789")))).
+let f8 be Binary.encode_float(3.5, 8, true).
+print(to_text(Binary.decode_float(f8, 0, 8, true))).
+let f4 be Binary.encode_float(0.5, 4, true).
+print(Binary.to_hex(f4)).
+print(to_text(Binary.bytes_str(Binary.str_bytes("héllo")) == "héllo")).
+let u be Binary.open(path, "update").
+Binary.truncate(u, 10).
+print("trunc=" + to_text(Binary.size(u))).
+let ap be Binary.open(path, "append").
+Binary.write(ap, Binary.from_hex("fffe")).
+Binary.close(ap).
+print("final=" + to_text(Binary.size(u))).
+Binary.close(u).
+EOF
+check "binary-io" 0 "$(printf '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f\n0001020304050607\ntell=8\n78563412\n305419896\n12345678\nfeff\n-2\n3421780262\n3.5\n0000003f\ntrue\ntrunc=10\nfinal=12')" $POR run "$TMP/bin1.por"
+
+# persistence across processes: a second invocation reopens and verifies
+cat > "$TMP/bin2.por" <<EOF
+use Binary.
+let h be Binary.open("$TMP/bin.dat", "read").
+print(to_text(Binary.size(h))).
+print(Binary.to_hex(Binary.read_at(h, 8, 4))).
+print(Binary.to_hex(Binary.read_at(h, 10, 2))).
+Binary.close(h).
+let bad be "".
+attempt
+  let c be Binary.open("$TMP/bin.dat", "read").
+  Binary.close(c).
+  Binary.close(c).
+rescue e as Error
+  set bad to e.message.
+end
+print(bad).
+EOF
+check "binary-persistence" 0 "$(printf '12\n0809fffe\nfffe\nbin_close: invalid or closed handle')" $POR run "$TMP/bin2.por"
+
+# uncaught faults: odd hex and encode range -> exit 1
+cat > "$TMP/binbad1.por" <<'EOF'
+use Binary.
+let x be Binary.from_hex("abc").
+EOF
+check "binary-hex-fault" 1 "(ignore)" $POR run "$TMP/binbad1.por"
+cat > "$TMP/binbad2.por" <<'EOF'
+use Binary.
+let x be Binary.encode_int(300, 1, false, true).
+EOF
+check "binary-encode-range-fault" 1 "(ignore)" $POR run "$TMP/binbad2.por"
+cat > "$TMP/binbad3.por" <<'EOF'
+use Binary.
+let x be Binary.bytes_str([255, 254]).
+EOF
+check "binary-utf8-fault" 1 "(ignore)" $POR run "$TMP/binbad3.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

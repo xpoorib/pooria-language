@@ -48,7 +48,7 @@ objects, message/kind strings, raise paths).
 | bytecode verifier | **tested** | structural + jump + stack dataflow; 3 new rules (capture count, init upvalues, frame bounds); negative `.pbc` battery + fuzz `pbc` target |
 | VM execution | **tested** | overflow/div-zero/bounds/stack faults graceful; cycle-safe printing (depth 64) |
 | garbage collector | **tested** | **fixed 2026-12-14**: previously never freed (G-1); now iterative mark + exact accounting; long-run probe 30M allocs under 400 MB passes |
-| stdlib (Math/Strings/Collections/IO/Files/Time/JSON/Conversion/Net/HTTP) | **tested** | spec §12 tests; `lib/*.por` (10 modules, 90 natives); integration json/files/net/http checks |
+| stdlib (Math/Strings/Collections/IO/Files/Time/JSON/Conversion/Net/HTTP/Binary) | **tested** | spec §12 tests; `lib/*.por` (11 modules); integration json/files/net/http/binary checks |
 | package manager | **mostly complete** | manifest/semver/lockfile/SHA-256/offline/local+remote registries; 149+69 tests; remote-registry policy = approval-gated |
 | `por` CLI: run/check/build/dis/repl/version/help/pkg | **tested** | integration + package suites |
 | `por test` | **tested** | recursive `*_test.por` discovery, per-file pass/fail with stage + timing, `--json`, `--verbose`; exit 0/1/2; integration suite |

@@ -11,10 +11,23 @@ Entries are only written once a change is verified by the test suites
 (`make test`, `make test-asan`) and by CI on all three platform
 families.
 
-## [Unreleased] — open as PR #15
+## [Unreleased] — open as PR #16
 
 ### Added
 
+- **Binary module** (spec §12.10): byte buffers as validated
+  `List[Int]`, random-access file handles (`open/read/read_at/
+  write/write_at/seek/tell/truncate/flush/sync/size/close`) with
+  use-after-close faults, explicit-endian `encode/decode` for
+  signed/unsigned 1/2/4/8-byte integers and f32/f64, CRC-32 (IEEE
+  vector verified), strict UTF-8 bytes/text conversion, and hex.
+  Bounds: 4 MiB/read, 64 MiB/write, 64 handles. New `Binary`
+  stdlib module (11th); `src/binio.{h,c}`. ASan caught and fixed a
+  `str_new` literal overrun in `to_hex`.
+- **Ecosystem readiness audit**:
+  `docs/POORIA_ECOSYSTEM_READINESS_AUDIT.md` — verified status,
+  risks, and prioritized plan for the framework/database/API
+  readiness mission.
 - **Filesystem expansion** (`6c00f3b`): `Files.copy/move/rmdir/
   normalize/temp_file/temp_dir/cwd/mtime` (+14 natives, `lib/Files.por`,
   spec §12.5 rewritten). Temp dirs are `0700` under `$TMPDIR`/`TEMP`.

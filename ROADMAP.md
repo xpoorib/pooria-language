@@ -20,8 +20,9 @@ against this reference implementation.
 
 ### Stage 2 — Language & library readiness (NOT STARTED)
 Before the compiler can be rewritten in POORIA itself, POORIA needs:
-- richer standard library coverage (binary I/O, better text handling,
-  environment access, argv) so a compiler can be expressed without
+- richer standard library coverage (better text handling,
+  environment access, argv — binary I/O now ships as `Binary`,
+  spec §12.10) so a compiler can be expressed without
   falling back to natives;
 - performance work in the VM (dispatch, allocation) so bootstrap compiles
   finish in reasonable time;
