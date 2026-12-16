@@ -1053,5 +1053,32 @@ for f in examples/database-readiness/*.por; do
   fi
 done
 
+# --- buffers + encoding (spec 12.10/12.11) ----------------------------
+cat > "$TMP/buf.por" <<'EOF'
+use Binary.
+use Encoding.
+let a be Binary.zeros(0).
+let i be 0.
+while i < 512 do
+  Binary.append(a, i % 256).
+  set i to i + 1.
+end
+print(to_text(len(a)) + " " + to_text(Binary.equal(a, Binary.copy(a))) + " " + to_text(Binary.compare(a, Binary.slice(a, 0, 512)))).
+let e be Encoding.base64_encode(a).
+print(to_text(len(e)) + " " + to_text(Binary.equal(Encoding.base64_decode(e), a))).
+print(Encoding.hex_encode(Binary.slice(a, 0, 4))).
+EOF
+check "buffers-encoding" 0 "$(printf '512 true 0\n684 true\n00010203')" $POR run "$TMP/buf.por"
+cat > "$TMP/bufbad.por" <<'EOF'
+use Encoding.
+let x be Encoding.base64_decode("Zh==").
+EOF
+check "buffers-b64-noncanonical" 1 "(ignore)" $POR run "$TMP/bufbad.por"
+cat > "$TMP/bufbad2.por" <<'EOF'
+use Binary.
+let x be Binary.slice([1, 2, 3], 2, 9).
+EOF
+check "buffers-slice-range" 1 "(ignore)" $POR run "$TMP/bufbad2.por"
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

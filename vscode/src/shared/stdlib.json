@@ -352,6 +352,116 @@
           "ret": "List[Any]"
         },
         {
+          "name": "bin_zeros",
+          "kind": "native",
+          "detail": "native bin_zeros(count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_slice",
+          "kind": "native",
+          "detail": "native bin_slice(data as List[Any], at as Int, count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "at",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_concat",
+          "kind": "native",
+          "detail": "native bin_concat(a as List[Any], b as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_append",
+          "kind": "native",
+          "detail": "native bin_append(data as List[Any], byte as Int) as List[Any]",
+          "doc": "Mutates and returns the same buffer.",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "byte",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_copy",
+          "kind": "native",
+          "detail": "native bin_copy(data as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "bin_equal",
+          "kind": "native",
+          "detail": "native bin_equal(a as List[Any], b as List[Any]) as Bool",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "bin_compare",
+          "kind": "native",
+          "detail": "native bin_compare(a as List[Any], b as List[Any]) as Int",
+          "doc": "Lexicographic: -1, 0 or 1 (shorter buffer is less on a common prefix).",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
           "name": "open",
           "kind": "function",
           "detail": "function open(path as Text, mode as Text) as Int",
@@ -690,6 +800,114 @@
             }
           ],
           "ret": "List[Any]"
+        },
+        {
+          "name": "zeros",
+          "kind": "function",
+          "detail": "function zeros(count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "slice",
+          "kind": "function",
+          "detail": "function slice(data as List[Any], at as Int, count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "at",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "concat",
+          "kind": "function",
+          "detail": "function concat(a as List[Any], b as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "append",
+          "kind": "function",
+          "detail": "function append(data as List[Any], byte as Int) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            },
+            {
+              "name": "byte",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "copy",
+          "kind": "function",
+          "detail": "function copy(data as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "equal",
+          "kind": "function",
+          "detail": "function equal(a as List[Any], b as List[Any]) as Bool",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "compare",
+          "kind": "function",
+          "detail": "function compare(a as List[Any], b as List[Any]) as Int",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
         }
       ],
       "doc": "Binary module: byte buffers, random-access binary files, fixed-width\ninteger/float encoding with explicit byte order, checksums and hex.\n\nBytes are List[Int] with every element in 0..255 (validated on every\nboundary). File handles are Int values validated on every call: a\nclosed or unknown handle raises a catchable fault, never a crash.\nPer-call bounds: reads <= 4 MiB, writes <= 64 MiB.\n--- file handles ------------------------------------------------------\nmode: \"read\" | \"write\" (create/truncate) | \"append\" | \"update\".\nopen raises \"io\" on failure; it never returns an invalid handle."
@@ -1249,6 +1467,85 @@
         }
       ],
       "doc": "Conversion module: explicit, checked conversions from dynamic values.\nPOORIA's static types never flow Any into a concrete type implicitly\n(spec 5.3); these functions perform the conversion at runtime and\nraise a catchable fault on a type mismatch (spec 12.7)."
+    },
+    {
+      "name": "Encoding",
+      "bundled": "lib/Encoding.por",
+      "symbols": [
+        {
+          "name": "b64_encode",
+          "kind": "native",
+          "detail": "native b64_encode(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "b64_decode",
+          "kind": "native",
+          "detail": "native b64_decode(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "base64_encode",
+          "kind": "function",
+          "detail": "function base64_encode(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "base64_decode",
+          "kind": "function",
+          "detail": "function base64_decode(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "hex_encode",
+          "kind": "function",
+          "detail": "function hex_encode(data as List[Any]) as Text",
+          "params": [
+            {
+              "name": "data",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "hex_decode",
+          "kind": "function",
+          "detail": "function hex_decode(text as Text) as List[Any]",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        }
+      ],
+      "doc": "Encoding module: text<->bytes codecs. Hex also remains available as\nBinary.to_hex/from_hex (spec 12.10); this module is the home for\nadditional codecs. Base64 is RFC 4648 with strict, canonical\ndecoding: bad alphabet, bad padding, bad length or non-canonical\ntrailing bits all raise a catchable fault - never silent truncation."
     },
     {
       "name": "Files",

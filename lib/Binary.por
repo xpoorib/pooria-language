@@ -68,6 +68,26 @@ native bin_to_hex(data as List[Any]) as Text.
 
 native bin_from_hex(hex as Text) as List[Any].
 
+# --- managed buffers ---------------------------------------------------
+# List[Int] buffers with a 16 MiB element cap; every operation
+# validates all elements are bytes 0..255 (spec 12.10 "Buffers").
+
+native bin_zeros(count as Int) as List[Any].
+
+native bin_slice(data as List[Any], at as Int, count as Int) as List[Any].
+
+native bin_concat(a as List[Any], b as List[Any]) as List[Any].
+
+# Mutates and returns the same buffer.
+native bin_append(data as List[Any], byte as Int) as List[Any].
+
+native bin_copy(data as List[Any]) as List[Any].
+
+native bin_equal(a as List[Any], b as List[Any]) as Bool.
+
+# Lexicographic: -1, 0 or 1 (shorter buffer is less on a common prefix).
+native bin_compare(a as List[Any], b as List[Any]) as Int.
+
 # --- wrappers ----------------------------------------------------------
 
 function open(path as Text, mode as Text) as Int
@@ -152,4 +172,32 @@ end
 
 function from_hex(hex as Text) as List[Any]
   return bin_from_hex(hex).
+end
+
+function zeros(count as Int) as List[Any]
+  return bin_zeros(count).
+end
+
+function slice(data as List[Any], at as Int, count as Int) as List[Any]
+  return bin_slice(data, at, count).
+end
+
+function concat(a as List[Any], b as List[Any]) as List[Any]
+  return bin_concat(a, b).
+end
+
+function append(data as List[Any], byte as Int) as List[Any]
+  return bin_append(data, byte).
+end
+
+function copy(data as List[Any]) as List[Any]
+  return bin_copy(data).
+end
+
+function equal(a as List[Any], b as List[Any]) as Bool
+  return bin_equal(a, b).
+end
+
+function compare(a as List[Any], b as List[Any]) as Int
+  return bin_compare(a, b).
 end

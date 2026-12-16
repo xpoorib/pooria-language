@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -241,6 +242,96 @@ int bin_sync(int h) {
   if (fflush(s->f) != 0) return -1;
   if (fsync(fileno(s->f)) != 0) return -1;
   return 0;
+}
+
+
+/* ---- Base64 (RFC 4648) ----------------------------------------------- */
+
+static const char B64_ALPHABET[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+int bin_b64_encode(const unsigned char *buf, size_t n, char **out, size_t *outn) {
+  if (!out || !outn || (!buf && n)) return -1;
+  if (n > (size_t)BIN_B64_MAX_IN) return -1;
+  size_t groups = (n + 2) / 3;
+  size_t m = groups * 4; /* never overflows: n <= 48 MiB */
+  char *o = (char *)malloc(m + 1);
+  if (!o) return -1;
+  size_t j = 0;
+  for (size_t i = 0; i < n; i += 3) {
+    unsigned v = (unsigned)buf[i] << 16;
+    if (i + 1 < n) v |= (unsigned)buf[i + 1] << 8;
+    if (i + 2 < n) v |= (unsigned)buf[i + 2];
+    o[j++] = B64_ALPHABET[(v >> 18) & 63];
+    o[j++] = B64_ALPHABET[(v >> 12) & 63];
+    o[j++] = (i + 1 < n) ? B64_ALPHABET[(v >> 6) & 63] : '=';
+    o[j++] = (i + 2 < n) ? B64_ALPHABET[v & 63] : '=';
+  }
+  o[j] = '\0';
+  *out = o;
+  *outn = j;
+  return 0;
+}
+
+static int b64_val(unsigned char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+int bin_b64_decode(const char *text, size_t n, unsigned char **out, size_t *outn,
+                   char *err, size_t errsz) {
+  if (!out || !outn || (!text && n)) return -1;
+  #define B64_FAIL(msg) do { if (err && errsz) snprintf(err, errsz, "%s", msg); return -1; } while (0)
+  if (n % 4 != 0) B64_FAIL("length must be a multiple of 4");
+  if (n > (size_t)BIN_B64_MAX_IN + 4) B64_FAIL("input too large");
+  if (n == 0) {
+    unsigned char *o = (unsigned char *)malloc(1);
+    if (!o) return -1;
+    *out = o; *outn = 0;
+    return 0;
+  }
+  size_t pad = 0;
+  if (text[n - 1] == '=') pad++;
+  if (n >= 2 && text[n - 2] == '=') pad++;
+  for (size_t i = 0; i < n - pad; i++) {
+    if (text[i] == '=') B64_FAIL("'=' only allowed at the end");
+  }
+  size_t m = n / 4 * 3 - pad;
+  unsigned char *o = (unsigned char *)malloc(m ? m : 1);
+  if (!o) return -1;
+  size_t j = 0;
+  for (size_t i = 0; i < n; i += 4) {
+    int a = b64_val((unsigned char)text[i]);
+    int b = b64_val((unsigned char)text[i + 1]);
+    int c = (text[i + 2] == '=') ? 0 : b64_val((unsigned char)text[i + 2]);
+    int d = (text[i + 3] == '=') ? 0 : b64_val((unsigned char)text[i + 3]);
+    if (a < 0 || b < 0 || c < 0 || d < 0) {
+      free(o);
+      B64_FAIL("invalid base64 character");
+    }
+    /* canonical form: '=' implies the surviving bits are zero */
+    if (text[i + 2] == '=' && (b & 15) != 0) {
+      free(o);
+      B64_FAIL("non-canonical trailing bits");
+    }
+    if (text[i + 3] == '=' && text[i + 2] != '=' && (c & 3) != 0) {
+      free(o);
+      B64_FAIL("non-canonical trailing bits");
+    }
+    unsigned v = ((unsigned)a << 18) | ((unsigned)b << 12) |
+                 ((unsigned)c << 6) | (unsigned)d;
+    if (j < m) o[j++] = (unsigned char)((v >> 16) & 0xFF);
+    if (j < m) o[j++] = (unsigned char)((v >> 8) & 0xFF);
+    if (j < m) o[j++] = (unsigned char)(v & 0xFF);
+  }
+  *out = o;
+  *outn = j;
+  return 0;
+  #undef B64_FAIL
 }
 
 /* ---- CRC-32 (IEEE) ---------------------------------------------------- */

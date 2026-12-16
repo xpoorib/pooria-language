@@ -1038,9 +1038,52 @@ forms, surrogates, or code points above U+10FFFF);
 `to_hex(data)` produces lowercase hex; `from_hex(text)` requires even
 length and hex digits only (faults otherwise).
 
+**Buffers.** Byte buffers are ordinary `List[Int]` values whose
+elements are all in `0..255` (the design trade-off: POORIA has no
+separate opaque `Bytes` type — a managed list reuses the existing
+GC, indexing and equality semantics with zero new syntax; the cost
+is 16 bytes of `Value` per byte, which is acceptable at the bounded
+sizes below and documented rather than hidden). Operations:
+
+| Function | Semantics |
+|---|---|
+| `zeros(n)` | new buffer of `n` zero bytes (`n` in 0..16 Mi) |
+| `append(b, byte)` | validates `byte` 0..255, appends in place, returns `b` |
+| `slice(b, at, count)` | copy of a range; out-of-range faults (no wrap) |
+| `concat(a, b)` | new buffer; result capped at 16 Mi |
+| `copy(b)` | deep copy |
+| `equal(a, b)` | byte-wise equality (both sides fully validated) |
+| `compare(a, b)` | lexicographic −1/0/1; shorter is less on a common prefix |
+
+Every operation validates that its inputs are byte lists; a non-byte
+element faults naming the index. Buffers never expose pointers,
+never alias unsafely (`copy`/`slice`/`concat` return fresh lists),
+and are ordinary GC-managed objects.
+
 **Not in 0.1.** File locking (advisory locks are platform-specific
 and deferred), memory-mapped I/O, scatter/gather writes, and
 unsigned integers wider than `Int`.
+
+### 12.11 Encoding (`use Encoding.`)
+
+Codec module for text/bytes boundaries. Hex is re-exported here for
+discoverability; it also remains at `Binary.to_hex` / `Binary.from_hex`
+(identical semantics, spec 12.10).
+
+- `base64_encode(data)` — RFC 4648 with `=` padding, lowercase
+  output not applicable (standard alphabet `A-Za-z0-9+/`).
+- `base64_decode(text)` — **strict and canonical**: length must be a
+  multiple of 4, only alphabet characters, `=` only in the final
+  position (at most two), and surviving trailing bits must be zero.
+  Any violation raises a catchable fault naming the reason — no
+  lenient acceptance, no silent truncation. Decoding is
+  binary-safe (the result may contain any byte 0..255).
+- `hex_encode(data)` / `hex_decode(text)` — lowercase hex, strict
+  (even length, hex digits only).
+
+**Not in 0.1.** URL-safe base64 variants, Base32, compression, and
+any cryptographic hashing (see `docs/DATABASE_CONNECTIVITY.md` for
+the crypto position: no invented algorithms).
 
 ## 13. Compatibility policy
 

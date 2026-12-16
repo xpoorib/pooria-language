@@ -1603,7 +1603,8 @@ static int bin_list_bytes(VM *vm, const char *fn, int idx, Value v,
 static Value bin_bytes_list(VM *vm, const unsigned char *b, size_t n) {
   List *l = list_new(vm, n ? (int)n : 0);
   vm_push(vm, val_obj(l));
-  for (size_t i = 0; i < n; i++) list_push_value(vm, l, val_int(b[i]));
+  /* b may be NULL for zero-filled buffers (bin_zeros) */
+  for (size_t i = 0; i < n; i++) list_push_value(vm, l, val_int(b ? b[i] : 0));
   vm_pop(vm);
   return val_obj(l);
 }
@@ -2076,6 +2077,155 @@ static Value n_bin_from_hex(VM *vm, Value *args, int argc) {
   return out;
 }
 
+
+/* ---- binary buffers (spec 12.10) -------------------------------------- */
+
+/* Element cap for managed buffers: 16M bytes ~= 256 MB of Value slots,
+ * well below any plausible OOM that should be a controlled fault. */
+#define BIN_MAX_ELEMS (16 * 1024 * 1024)
+
+static Value n_bin_zeros(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i < 0 || args[0].i > BIN_MAX_ELEMS) {
+    vm_raise_msg(vm, "fault", "bin_zeros: length must be 0..%d", BIN_MAX_ELEMS);
+    return val_nil();
+  }
+  return bin_bytes_list(vm, NULL, (size_t)args[0].i);
+}
+
+static Value n_bin_slice(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_slice", 0, args[0], &buf, &n)) return val_nil();
+  if (args[1].tag != VAL_INT || args[1].i < 0) { free(buf); bad_arg(vm, "bin_slice", 1, "Int"); return val_nil(); }
+  if (args[2].tag != VAL_INT || args[2].i < 0 || args[2].i > BIN_MAX_ELEMS) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_slice: count must be 0..%d", BIN_MAX_ELEMS);
+    return val_nil();
+  }
+  size_t at = (size_t)args[1].i, cnt = (size_t)args[2].i;
+  if (at > n || cnt > n - at) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "bin_slice: range [%zu, %zu) exceeds length %zu", at, at + cnt, n);
+    return val_nil();
+  }
+  Value out = bin_bytes_list(vm, buf + at, cnt);
+  free(buf);
+  return out;
+}
+
+static Value n_bin_concat(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *a = NULL; size_t na = 0;
+  if (!bin_list_bytes(vm, "bin_concat", 0, args[0], &a, &na)) return val_nil();
+  unsigned char *b = NULL; size_t nb = 0;
+  if (!bin_list_bytes(vm, "bin_concat", 1, args[1], &b, &nb)) { free(a); return val_nil(); }
+  if (na + nb > BIN_MAX_ELEMS) {
+    free(a); free(b);
+    vm_raise_msg(vm, "fault", "bin_concat: result would exceed %d bytes", BIN_MAX_ELEMS);
+    return val_nil();
+  }
+  unsigned char *m = (unsigned char *)malloc(na + nb ? na + nb : 1);
+  if (!m) { free(a); free(b); vm_raise_msg(vm, "fault", "bin_concat: out of memory"); return val_nil(); }
+  if (na) memcpy(m, a, na);
+  if (nb) memcpy(m + na, b, nb);
+  Value out = bin_bytes_list(vm, m, na + nb);
+  free(a); free(b); free(m);
+  return out;
+}
+
+/* append mutates and returns the same list (buffer semantics). */
+static Value n_bin_append(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_LIST)) { bad_arg(vm, "bin_append", 0, "List[Int]"); return val_nil(); }
+  List *l = (List *)args[0].o;
+  if (args[1].tag != VAL_INT || args[1].i < 0 || args[1].i > 255) {
+    vm_raise_msg(vm, "fault", "bin_append: byte must be 0..255");
+    return val_nil();
+  }
+  if (l->len >= BIN_MAX_ELEMS) {
+    vm_raise_msg(vm, "fault", "bin_append: buffer at %d-byte capacity limit", BIN_MAX_ELEMS);
+    return val_nil();
+  }
+  for (int i = 0; i < l->len; i++) {
+    Value e = l->items[i];
+    if (e.tag != VAL_INT || e.i < 0 || e.i > 255) {
+      vm_raise_msg(vm, "fault", "bin_append: element %d is not a byte 0..255", i);
+      return val_nil();
+    }
+  }
+  vm_push(vm, args[0]);
+  list_push_value(vm, l, val_int(args[1].i));
+  vm_pop(vm);
+  return args[0];
+}
+
+static Value n_bin_copy(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "bin_copy", 0, args[0], &buf, &n)) return val_nil();
+  Value out = bin_bytes_list(vm, buf, n);
+  free(buf);
+  return out;
+}
+
+static Value n_bin_equal(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *a = NULL; size_t na = 0;
+  if (!bin_list_bytes(vm, "bin_equal", 0, args[0], &a, &na)) return val_nil();
+  unsigned char *b = NULL; size_t nb = 0;
+  if (!bin_list_bytes(vm, "bin_equal", 1, args[1], &b, &nb)) { free(a); return val_nil(); }
+  int eq = (na == nb) && (na == 0 || memcmp(a, b, na) == 0);
+  free(a); free(b);
+  return val_bool(eq);
+}
+
+/* lexicographic: -1 / 0 / 1, shorter buffer is less on a common prefix */
+static Value n_bin_compare(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *a = NULL; size_t na = 0;
+  if (!bin_list_bytes(vm, "bin_compare", 0, args[0], &a, &na)) return val_nil();
+  unsigned char *b = NULL; size_t nb = 0;
+  if (!bin_list_bytes(vm, "bin_compare", 1, args[1], &b, &nb)) { free(a); return val_nil(); }
+  size_t m = na < nb ? na : nb;
+  int r = 0;
+  if (m) r = memcmp(a, b, m);
+  if (r == 0) r = (na > nb) - (na < nb);
+  free(a); free(b);
+  return val_int(r < 0 ? -1 : (r > 0 ? 1 : 0));
+}
+
+static Value n_b64_encode(VM *vm, Value *args, int argc) {
+  (void)argc;
+  unsigned char *buf = NULL; size_t n = 0;
+  if (!bin_list_bytes(vm, "b64_encode", 0, args[0], &buf, &n)) return val_nil();
+  char *out = NULL; size_t outn = 0;
+  if (bin_b64_encode(buf, n, &out, &outn) != 0) {
+    free(buf);
+    vm_raise_msg(vm, "fault", "b64_encode: input exceeds %d bytes", BIN_B64_MAX_IN);
+    return val_nil();
+  }
+  free(buf);
+  Str *s = str_new(vm, out, (int)outn);
+  free(out);
+  return val_obj(s);
+}
+
+static Value n_b64_decode(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "b64_decode", 0, "Text"); return val_nil(); }
+  Str *s = (Str *)args[0].o;
+  char err[128];
+  unsigned char *out = NULL; size_t outn = 0;
+  if (bin_b64_decode(s->bytes, (size_t)s->len, &out, &outn, err, sizeof err) != 0) {
+    vm_raise_msg(vm, "fault", "b64_decode: %s", err);
+    return val_nil();
+  }
+  Value v = bin_bytes_list(vm, out, outn);
+  free(out);
+  return v;
+}
+
 static const NativeEntry TABLE[] = {
   /* prelude */
   {"print", n_print, 1},
@@ -2149,6 +2299,11 @@ static const NativeEntry TABLE[] = {
   {"bin_crc32", n_bin_crc32, 1}, {"bin_str_bytes", n_bin_str_bytes, 1},
   {"bin_bytes_str", n_bin_bytes_str, 1}, {"bin_to_hex", n_bin_to_hex, 1},
   {"bin_from_hex", n_bin_from_hex, 1},
+  {"bin_zeros", n_bin_zeros, 1}, {"bin_slice", n_bin_slice, 3},
+  {"bin_concat", n_bin_concat, 2}, {"bin_append", n_bin_append, 2},
+  {"bin_copy", n_bin_copy, 1}, {"bin_equal", n_bin_equal, 2},
+  {"bin_compare", n_bin_compare, 2},
+  {"b64_encode", n_b64_encode, 1}, {"b64_decode", n_b64_decode, 1},
   {NULL, NULL, 0}
 };
 

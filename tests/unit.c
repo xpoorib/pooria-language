@@ -1208,6 +1208,58 @@ static void test_binio(void) {
   remove(p);
 }
 
+static void test_bin_b64(void) {
+  /* RFC 4648 section 10 vectors */
+  static const struct { const char *plain; const char *b64; } v[] = {
+    {"", ""}, {"f", "Zg=="}, {"fo", "Zm8="}, {"foo", "Zm9v"},
+    {"foob", "Zm9vYg=="}, {"fooba", "Zm9vYmE="}, {"foobar", "Zm9vYmFy"},
+    {"hello", "aGVsbG8="},
+  };
+  for (size_t i = 0; i < sizeof v / sizeof *v; i++) {
+    char *out = NULL; size_t outn = 0;
+    CHECK(bin_b64_encode((const unsigned char *)v[i].plain,
+                         strlen(v[i].plain), &out, &outn) == 0 &&
+          strcmp(out, v[i].b64) == 0, "b64 encode '%s'", v[i].plain);
+    free(out);
+    unsigned char *back = NULL; size_t backn = 0;
+    char err[128];
+    CHECK(bin_b64_decode(v[i].b64, strlen(v[i].b64), &back, &backn,
+                         err, sizeof err) == 0 &&
+          backn == strlen(v[i].plain) &&
+          (backn == 0 || memcmp(back, v[i].plain, backn) == 0),
+          "b64 decode '%s'", v[i].b64);
+    free(back);
+  }
+
+  /* binary round trip incl. NUL and 0xFF */
+  unsigned char bin[256];
+  for (int i = 0; i < 256; i++) bin[i] = (unsigned char)i;
+  char *enc = NULL; size_t encn = 0;
+  CHECK(bin_b64_encode(bin, sizeof bin, &enc, &encn) == 0, "b64 encode 0..255");
+  unsigned char *dec = NULL; size_t decn = 0;
+  char err[128];
+  CHECK(bin_b64_decode(enc, encn, &dec, &decn, err, sizeof err) == 0 &&
+        decn == sizeof bin && memcmp(dec, bin, sizeof bin) == 0,
+        "b64 round trip 0..255");
+  free(enc); free(dec);
+
+  /* strict rejects */
+  static const char *bad[] = {
+    "abc",          /* length not multiple of 4 */
+    "a=bc",         /* '=' in the middle */
+    "aGVsbG8!",     /* invalid character */
+    "Zh==",         /* non-canonical trailing bits (f -> Zh==) */
+    "Zm9=",         /* non-canonical ('o' low bits) */
+    "aGVsbG8=extra",
+  };
+  for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+    unsigned char *o2 = NULL; size_t n2 = 0;
+    CHECK(bin_b64_decode(bad[i], strlen(bad[i]), &o2, &n2, err, sizeof err) == -1,
+          "b64 reject '%s'", bad[i]);
+    free(o2);
+  }
+}
+
 static void test_fs_normalize(void) {
   struct { const char *in, *want; } cases[] = {
     {"", "."},
@@ -1257,6 +1309,7 @@ int main(void) {
   RUN(test_type_compat);
   RUN(test_fs_io_safety);
   RUN(test_binio);
+  RUN(test_bin_b64);
   RUN(test_fs_normalize);
   RUN(test_net_tcp);
   RUN(test_http_client);

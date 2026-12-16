@@ -477,5 +477,48 @@ let h be Binary.open("/tmp/spec_bin2.dat", "write").
 Binary.close(h).
 let x be Binary.read(h, 1).'
 
+# --- 12.10 buffers -----------------------------------------------------
+run_ok "12.10 buffer zeros/slice/concat" "0000000102 0102 00000001020102"   'use Binary.
+let a be Binary.zeros(3).
+Binary.append(a, 1).
+Binary.append(a, 2).
+let s be Binary.slice(a, 3, 2).
+print(Binary.to_hex(a) + " " + Binary.to_hex(s) + " " + Binary.to_hex(Binary.concat(a, s))).'
+run_ok "12.10 buffer equal/copy/compare" "true true 1 0 1"   'use Binary.
+let a be [1, 2, 3].
+let b be Binary.copy(a).
+print(to_text(Binary.equal(a, b)) + " " + to_text(Binary.equal(a, [1, 2, 3])) + " " + to_text(Binary.compare(a, [1, 2])) + " " + to_text(Binary.compare(a, a)) + " " + to_text(Binary.compare([2], [1]))).'
+fault_msg "12.10 slice out of range" "exceeds length"   'use Binary.
+let x be Binary.slice([1, 2], 1, 5).'
+fault_msg "12.10 append non-byte" "byte must be 0..255"   'use Binary.
+let a be [].
+let x be Binary.append(a, 300).'
+fault_msg "12.10 zeros oversize" "length must be 0.."   'use Binary.
+let x be Binary.zeros(-1).'
+
+# --- 12.11 Encoding ----------------------------------------------------
+run_ok "12.11 base64 RFC vectors" "aGVsbG8= Zm9vYmFy "   'use Encoding.
+use Binary.
+print(Encoding.base64_encode(Binary.str_bytes("hello")) + " " + Encoding.base64_encode(Binary.str_bytes("foobar")) + " " + Encoding.base64_encode([])).'
+run_ok "12.11 base64 binary round trip" "true true"   'use Encoding.
+use Binary.
+let b be Binary.zeros(0).
+let i be 0.
+while i < 256 do
+  Binary.append(b, i).
+  set i to i + 1.
+end
+let e be Encoding.base64_encode(b).
+print(to_text(Binary.equal(Encoding.base64_decode(e), b)) + " " + to_text(len(e) == 344)).'
+run_ok "12.11 hex via Encoding" "0fff hello"   'use Encoding.
+use Binary.
+print(Encoding.hex_encode([15, 255]) + " " + Binary.bytes_str(Encoding.hex_decode("68656c6c6f"))).'
+fault_msg "12.11 base64 bad length" "multiple of 4"   'use Encoding.
+let x be Encoding.base64_decode("abc").'
+fault_msg "12.11 base64 bad alphabet" "invalid base64 character"   'use Encoding.
+let x be Encoding.base64_decode("ab!d").'
+fault_msg "12.11 base64 non-canonical" "non-canonical"   'use Encoding.
+let x be Encoding.base64_decode("Zh==").'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

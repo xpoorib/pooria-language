@@ -46,4 +46,13 @@ int bin_valid(int h, int need_read, int need_write);
  * Known vector: crc32("123456789") == 0xCBF43926. */
 uint32_t bin_crc32(const unsigned char *buf, size_t n);
 
+/* RFC 4648 Base64. encode: malloc'd NUL-terminated output (caller
+ * frees), input capped at BIN_B64_MAX_IN. decode: strict (length % 4,
+ * alphabet, padding placement, canonical trailing bits); on error
+ * returns -1 with a message in err. */
+#define BIN_B64_MAX_IN (48 * 1024 * 1024)
+int bin_b64_encode(const unsigned char *buf, size_t n, char **out, size_t *outn);
+int bin_b64_decode(const char *text, size_t n, unsigned char **out, size_t *outn,
+                   char *err, size_t errsz);
+
 #endif /* POR_BINIO_H */
