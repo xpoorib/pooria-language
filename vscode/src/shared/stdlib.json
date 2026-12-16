@@ -3375,6 +3375,656 @@
         }
       ],
       "doc": "Time module: wall clock, monotonic clock and sleeping."
+    },
+    {
+      "name": "Web",
+      "bundled": "lib/Web.por",
+      "symbols": [
+        {
+          "name": "Request",
+          "kind": "record",
+          "detail": "type Request",
+          "fields": [
+            {
+              "name": "method",
+              "type": "Text"
+            },
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "query",
+              "type": "Map[Text"
+            },
+            {
+              "name": "Text",
+              "type": "]"
+            },
+            {
+              "name": "params",
+              "type": "Map[Text"
+            },
+            {
+              "name": "Text",
+              "type": "]"
+            },
+            {
+              "name": "headers",
+              "type": "Map[Text"
+            },
+            {
+              "name": "Text",
+              "type": "]"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            }
+          ]
+        },
+        {
+          "name": "app",
+          "kind": "function",
+          "detail": "function app() as Map[Any,Any]",
+          "params": [],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "hex_digit",
+          "kind": "function",
+          "detail": "function hex_digit(b as Int) as Int",
+          "params": [
+            {
+              "name": "b",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "percent_decode",
+          "kind": "function",
+          "detail": "function percent_decode(t as Text) as Text",
+          "doc": "Decode %XX sequences byte-wise (binary-safe); '+' is NOT a space\nhere (paths keep literal plus; use parse_query for query strings).",
+          "params": [
+            {
+              "name": "t",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "parse_query",
+          "kind": "function",
+          "detail": "function parse_query(q as Text) as Map[Text,Text]",
+          "doc": "Parse \"a=1&b=two\" into a map; percent-decodes keys and values,\n'+' becomes space, duplicate keys keep the LAST value.",
+          "params": [
+            {
+              "name": "q",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Text,Text]"
+        },
+        {
+          "name": "split_path",
+          "kind": "function",
+          "detail": "function split_path(p as Text) as List[Any]",
+          "doc": "Split a path into non-empty segments (\"\" -> []).",
+          "params": [
+            {
+              "name": "p",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "parse_request",
+          "kind": "function",
+          "detail": "function parse_request(raw as Text) as Map[Any,Any]",
+          "doc": "Parse a complete raw HTTP/1.x request. Returns a map with\n\"ok\" (Bool); on failure \"error\" (Text). On success: \"method\",\n\"path\" (percent-decoded), \"query\" (raw), \"version\", \"headers\"\n(lowercase names) and \"body\" (trimmed to Content-Length).",
+          "params": [
+            {
+              "name": "raw",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "route",
+          "kind": "function",
+          "detail": "function route(a as Map[Any,Any], method as Text, pattern as Text, handler as Func) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "method",
+              "type": "Text"
+            },
+            {
+              "name": "pattern",
+              "type": "Text"
+            },
+            {
+              "name": "handler",
+              "type": "Func"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "get",
+          "kind": "function",
+          "detail": "function get(a as Map[Any,Any], pattern as Text, handler as Func) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "pattern",
+              "type": "Text"
+            },
+            {
+              "name": "handler",
+              "type": "Func"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "post",
+          "kind": "function",
+          "detail": "function post(a as Map[Any,Any], pattern as Text, handler as Func) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "pattern",
+              "type": "Text"
+            },
+            {
+              "name": "handler",
+              "type": "Func"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "put",
+          "kind": "function",
+          "detail": "function put(a as Map[Any,Any], pattern as Text, handler as Func) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "pattern",
+              "type": "Text"
+            },
+            {
+              "name": "handler",
+              "type": "Func"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "patch",
+          "kind": "function",
+          "detail": "function patch(a as Map[Any,Any], pattern as Text, handler as Func) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "pattern",
+              "type": "Text"
+            },
+            {
+              "name": "handler",
+              "type": "Func"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "del",
+          "kind": "function",
+          "detail": "function del(a as Map[Any,Any], pattern as Text, handler as Func) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "pattern",
+              "type": "Text"
+            },
+            {
+              "name": "handler",
+              "type": "Func"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "middleware",
+          "kind": "function",
+          "detail": "function middleware(a as Map[Any,Any], mw as Func) as Map[Any,Any]",
+          "doc": "Register a middleware: mw(req, next) -> response map. Middlewares\nrun in registration order around the matched route handler.",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "mw",
+              "type": "Func"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "mount_static",
+          "kind": "function",
+          "detail": "function mount_static(a as Map[Any,Any], prefix as Text, dir as Text) as Map[Any,Any]",
+          "doc": "Serve files under prefix from dir. Guarded against \"..\" escapes;\ndirectory requests look for index.html; unknown types get\napplication/octet-stream.",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "prefix",
+              "type": "Text"
+            },
+            {
+              "name": "dir",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "match_route",
+          "kind": "function",
+          "detail": "function match_route(a as Map[Any,Any], path as Text) as Map[Any,Any]",
+          "doc": "Find the first route whose PATH matches (any method). Returns\n{\"route\": Map, \"params\": Map[Text, Text]} or {} when none.",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "allow_header",
+          "kind": "function",
+          "detail": "function allow_header(a as Map[Any,Any], path as Text) as Text",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "response",
+          "kind": "function",
+          "detail": "function response(status as Int, body as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "status",
+              "type": "Int"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "text",
+          "kind": "function",
+          "detail": "function text(body as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "body",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "html",
+          "kind": "function",
+          "detail": "function html(body as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "body",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "json",
+          "kind": "function",
+          "detail": "function json(status as Int, value as Any) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "status",
+              "type": "Int"
+            },
+            {
+              "name": "value",
+              "type": "Any"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "redirect",
+          "kind": "function",
+          "detail": "function redirect(location as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "location",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "not_found",
+          "kind": "function",
+          "detail": "function not_found() as Map[Any,Any]",
+          "params": [],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "bad_request",
+          "kind": "function",
+          "detail": "function bad_request(msg as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "msg",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "internal_error",
+          "kind": "function",
+          "detail": "function internal_error(msg as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "msg",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "add_header",
+          "kind": "function",
+          "detail": "function add_header(resp as Map[Any,Any], name as Text, value as Text) as Map[Any,Any]",
+          "doc": "Attach a header to a response (mutates and returns it).",
+          "params": [
+            {
+              "name": "resp",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "value",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "cors",
+          "kind": "function",
+          "detail": "function cors(origin as Text) as Func",
+          "doc": "CORS middleware factory. origin \"\" or \"*\" allows any origin.\nAnswers OPTIONS preflights directly; adds headers otherwise.",
+          "params": [
+            {
+              "name": "origin",
+              "type": "Text"
+            }
+          ],
+          "ret": "Func"
+        },
+        {
+          "name": "json_body",
+          "kind": "function",
+          "detail": "function json_body(req as Request) as Any",
+          "doc": "Parse the request body as JSON (faults with kind json on invalid\ninput - catch it with attempt/rescue).",
+          "params": [
+            {
+              "name": "req",
+              "type": "Request"
+            }
+          ],
+          "ret": "Any"
+        },
+        {
+          "name": "query_get",
+          "kind": "function",
+          "detail": "function query_get(req as Request, name as Text, fallback as Text) as Text",
+          "doc": "Query lookup with a fallback (missing keys never fault here).",
+          "params": [
+            {
+              "name": "req",
+              "type": "Request"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "fallback",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "content_type",
+          "kind": "function",
+          "detail": "function content_type(path as Text) as Text",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "static_file",
+          "kind": "function",
+          "detail": "function static_file(a as Map[Any,Any], path as Text) as Map[Any,Any]",
+          "doc": "Serve a static file if any mount covers the path. Returns {} when\nno mount matches (caller falls through to routes/404).",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "read_request",
+          "kind": "function",
+          "detail": "function read_request(sock as Int, max_header as Int, max_body as Int) as Map[Any,Any]",
+          "doc": "Read one full request from the socket. Returns {\"ok\": Bool,\n\"error\": Text, \"raw\": Text}; raw accumulates what arrived.",
+          "params": [
+            {
+              "name": "sock",
+              "type": "Int"
+            },
+            {
+              "name": "max_header",
+              "type": "Int"
+            },
+            {
+              "name": "max_body",
+              "type": "Int"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "to_request",
+          "kind": "function",
+          "detail": "function to_request(parsed as Map[Any,Any]) as Request",
+          "doc": "Build a typed Request from a successful parse_request result.",
+          "params": [
+            {
+              "name": "parsed",
+              "type": "Map[Any,Any]"
+            }
+          ],
+          "ret": "Request"
+        },
+        {
+          "name": "run_chain",
+          "kind": "function",
+          "detail": "function run_chain(mws as List[Any], i as Int, handler as Func, req as Request) as Map[Any,Any]",
+          "doc": "Run the middleware chain around the route handler.",
+          "params": [
+            {
+              "name": "mws",
+              "type": "List[Any]"
+            },
+            {
+              "name": "i",
+              "type": "Int"
+            },
+            {
+              "name": "handler",
+              "type": "Func"
+            },
+            {
+              "name": "req",
+              "type": "Request"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "reason",
+          "kind": "function",
+          "detail": "function reason(status as Int) as Text",
+          "params": [
+            {
+              "name": "status",
+              "type": "Int"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "format_response",
+          "kind": "function",
+          "detail": "function format_response(resp as Map[Any,Any]) as Text",
+          "params": [
+            {
+              "name": "resp",
+              "type": "Map[Any,Any]"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "dispatch",
+          "kind": "function",
+          "detail": "function dispatch(a as Map[Any,Any], req as Request) as Map[Any,Any]",
+          "doc": "Dispatch one parsed request: middleware chain + route, else static,\nelse 404/405.",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "req",
+              "type": "Request"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "handle_conn",
+          "kind": "function",
+          "detail": "function handle_conn(a as Map[Any,Any], sock as Int) as Void",
+          "doc": "Handle one accepted connection end to end; never throws.",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "sock",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "serve",
+          "kind": "function",
+          "detail": "function serve(a as Map[Any,Any], host as Text, port as Int) as Void",
+          "doc": "Block and serve requests forever. Prints the bound address (with\nthe actual port when port is 0) on the first line.",
+          "params": [
+            {
+              "name": "a",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "host",
+              "type": "Text"
+            },
+            {
+              "name": "port",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        }
+      ],
+      "doc": "Web module: HTTP/1.1 server framework built on Net sockets.\n\nA Web app is a plain Map created with Web.app() that holds routes,\nmiddleware, static mounts and config. Handlers receive a typed\nRequest record and return a response map built with the helpers\n(response/text/html/json/redirect/...). serve() blocks and serves\none request per connection (Connection: close) - a deliberately\nsimple, debuggable model for services and internal tools.\n\nLimits and honest platform notes:\n- header block <= config \"max_header\" (default 16 KiB) else 431;\n  body <= config \"max_body\" (default 1 MiB) else 413; slow clients\n  get 408 after the per-read timeout.\n- Content-Length and byte accounting use BYTES (Text is UTF-8).\n- routing matches percent-DECODED path segments; a literal %2F\n  inside a segment stays inside that segment (documented limit).\n- no TLS in 0.1: terminate TLS at a reverse proxy in front of\n  serve(). No keep-alive/pipelining: every response closes.\n- headers are parsed case-insensitively (stored lowercase).\n- one process serves requests sequentially; it is not a\n  high-concurrency server. Suitable for tools, dashboards, APIs\n  on localhost/trusted networks."
     }
   ]
 }

@@ -1085,5 +1085,56 @@ export POR_DB_TMP="$TMP"
 check "db-persist-write" 0 "wrote 3 records" $POR run examples/database-readiness/persist_write.por
 check "db-persist-read" 0 "$(printf 'alpha=first record\nbeta=second record\ngamma=tx record\nintegrity ok=2 bad=0\nALL OK')" $POR run examples/database-readiness/persist_read.por
 
+# --- Web framework: live HTTP round trip (background server) -----------
+cat > "$TMP/web_server.por" <<'POR_EOF'
+use Web.
+let a be Web.app().
+Web.get(a, "/hello", function(req as Request) as Map[Any, Any]
+  return Web.json(200, {"msg": "hi", "name": Web.query_get(req, "name", "world")}).
+end).
+Web.get(a, "/items/:id", function(req as Request) as Map[Any, Any]
+  return Web.text("item " + req.params["id"]).
+end).
+Web.post(a, "/echo", function(req as Request) as Map[Any, Any]
+  return Web.json(200, Web.json_body(req)).
+end).
+Web.serve(a, "127.0.0.1", 0).
+POR_EOF
+cat > "$TMP/web_client.por" <<'POR_EOF'
+use HTTP.
+use Conversion.
+use Files.
+let base as Text be "http://127.0.0.1:" + Files.env_or("POR_WEB_PORT", "0").
+let r1 be HTTP.get(base + "/hello?name=pooria").
+let r2 be HTTP.get(base + "/items/42").
+let r3 be HTTP.post(base + "/echo", "{\"k\": 7}").
+let r4 be HTTP.get(base + "/nope").
+let r5 be HTTP.post(base + "/hello", "").
+print(to_text(Conversion.expect_int(r1["status"])) + " " + Conversion.expect_text(r1["body"])).
+print(to_text(Conversion.expect_int(r2["status"])) + " " + Conversion.expect_text(r2["body"])).
+print(to_text(Conversion.expect_int(r3["status"])) + " " + Conversion.expect_text(r3["body"])).
+print(to_text(Conversion.expect_int(r4["status"]))).
+print(to_text(Conversion.expect_int(r5["status"]))).
+POR_EOF
+"$POR" run "$TMP/web_server.por" > "$TMP/web_server.log" 2>&1 &
+WEB_PID=$!
+web_port=""
+for _ in $(seq 1 50); do
+  web_port=$(sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' "$TMP/web_server.log" 2>/dev/null | head -1)
+  if [ -n "$web_port" ]; then break; fi
+  sleep 0.1
+done
+if [ -z "$web_port" ]; then
+  fail=$((fail+1))
+  echo "FAIL web-live: server never printed a port"
+  sed -n 1,5p "$TMP/web_server.log"
+else
+  export POR_WEB_PORT="$web_port"
+  check "web-live-roundtrip" 0 "$(printf '200 {"msg":"hi","name":"pooria"}\n200 item 42\n200 {"k":7}\n404\n405')" $POR run "$TMP/web_client.por"
+  unset POR_WEB_PORT
+fi
+kill "$WEB_PID" 2>/dev/null
+wait "$WEB_PID" 2>/dev/null
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

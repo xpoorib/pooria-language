@@ -1085,6 +1085,64 @@ discoverability; it also remains at `Binary.to_hex` / `Binary.from_hex`
 any cryptographic hashing (see `docs/DATABASE_CONNECTIVITY.md` for
 the crypto position: no invented algorithms).
 
+### 12.12 Web framework (`use Web.`)
+
+An HTTP/1.1 server framework over `Net` sockets. An application is a
+`Map` built with `Web.app()` holding routes, middleware, static
+mounts and config; handlers are functions `Request -> Map` (response
+map) built with the helpers below.
+
+**Request** (record, imported unqualified after `use Web.`):
+
+| field | type | meaning |
+|---|---|---|
+| `method` | `Text` | request method as received |
+| `path` | `Text` | percent-decoded path (always starts `/`) |
+| `query` | `Map[Text, Text]` | decoded query parameters (`+` = space, last duplicate wins) |
+| `params` | `Map[Text, Text]` | path parameters (`:name` segments) |
+| `headers` | `Map[Text, Text]` | header names lowercased |
+| `body` | `Text` | body trimmed to `Content-Length` |
+
+**Application API:**
+
+```
+Web.app() as Map
+Web.get/post/put/patch/del(app, pattern, handler) as Map
+Web.middleware(app, mw) as Map        # mw(req, next) -> response
+Web.mount_static(app, prefix, dir) as Map
+Web.serve(app, host, port) as Void    # blocks; prints the bound port
+Web.route/match_route/allow_header ...
+```
+
+- Routing matches percent-decoded segments in registration order;
+  `:name` segments capture into `params`; trailing slashes are
+  ignored. A path match with the wrong method yields **405** with an
+  `Allow` header; no match falls through to static mounts, then 404.
+- Responses: `response/text/html/json/redirect/not_found/
+  bad_request/internal_error/add_header/cors` helpers. Handlers MUST
+  return a response map (`{"status": Int, "headers": Map, "body":
+  Text}`); anything else becomes a 500.
+- Middleware run in registration order around the matched handler;
+  `next(req)` continues the chain. `Web.cors(origin)` answers
+  `OPTIONS` preflights (204) and adds CORS headers otherwise.
+- Parsing utilities are exported for tests: `parse_request`,
+  `parse_query`, `percent_decode`, `split_path`, `format_response`.
+  Malformed requests produce 400 (413/431 for size limits, 408 on
+  read timeout); handler faults become 500 and never crash the
+  server.
+- Limits (configurable in `app()["config"]`): header block 16 KiB,
+  body 1 MiB defaults. `Content-Length` accounting is in BYTES.
+- `Transfer-Encoding` is rejected (no chunked); no keep-alive
+  (every response sends `Connection: close`); no TLS in 0.1 —
+  terminate TLS at a reverse proxy. One request is served at a time
+  per process; this is a correctness-first framework for tools and
+  services, not a high-concurrency server.
+- Routing caveat: a literal `%2F` stays inside its segment (segments
+  are decoded after splitting).
+
+**Not in 0.1.** WebSockets, HTTP/2, streaming request bodies,
+keep-alive, server-side sessions/cookies helpers, templating.
+
 ## 13. Compatibility policy
 
 **Before 1.0.** POORIA is pre-1.0: syntax, semantics, the standard

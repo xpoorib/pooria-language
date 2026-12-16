@@ -563,5 +563,38 @@ function f() as Int
 end
 print(to_text(f()) + " " + to_text(f())).'
 
+# --- 12.12 Web framework ------------------------------------------------
+run_ok "12.12 percent decode" "a b+c%"   'use Web.
+print(Web.percent_decode("a%20b%2Bc%25")).'
+run_ok "12.12 query parse" "1|two words|"   'use Web.
+let q be Web.parse_query("a=1&b=two%20words&flag").
+print(q["a"] + "|" + q["b"] + "|" + q["flag"]).'
+run_ok "12.12 request parse" "GET /x n=1 hi"   'use Web.
+use Conversion.
+let p be Web.parse_request("GET /x?n=1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\nhi").
+print(Conversion.expect_text(p["method"]) + " " + Conversion.expect_text(p["path"]) + " " + Conversion.expect_text(p["query"]) + " " + Conversion.expect_text(p["body"])).'
+run_ok "12.12 malformed request" "false malformed header line"   'use Web.
+use Conversion.
+let p be Web.parse_request("GET /x HTTP/1.1\r\nbad\r\n\r\n").
+print(to_text(Conversion.expect_bool(p["ok"])) + " " + Conversion.expect_text(p["error"])).'
+run_ok "12.12 route params" "42 GET"   'use Web.
+use Conversion.
+let a be Web.app().
+Web.get(a, "/items/:id", function(req as Request) as Map[Any, Any]
+  return Web.text(req.params["id"]).
+end).
+let m be Web.match_route(a, "/items/42").
+let rt as Map[Any, Any] be Conversion.expect_map(m["route"]).
+let params as Map[Any, Any] be Conversion.expect_map(m["params"]).
+print(Conversion.expect_text(params["id"]) + " " + Conversion.expect_text(rt["method"])).'
+run_ok "12.12 method miss" "0"   'use Web.
+use Conversion.
+let a be Web.app().
+Web.get(a, "/x", function(req as Request) as Map[Any, Any]
+  return Web.text("ok").
+end).
+let m be Web.match_route(a, "/y").
+print(to_text(len(m))).'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
