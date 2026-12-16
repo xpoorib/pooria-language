@@ -137,6 +137,21 @@ docs/             architecture notes, roadmap
   how to run one (including a local mock).
 - **[docs/package-security.md](docs/package-security.md)** — threat model,
   guarantees, and the honest list of residual risks.
+- **[SECURITY.md](SECURITY.md)** — project threat model, enforced properties
+  with test evidence, and explicit non-claims.
+- **[docs/FRAMEWORK_READINESS_AUDIT.md](docs/FRAMEWORK_READINESS_AUDIT.md)** —
+  32 subsystems classified (Implemented / Partial / Missing / …) against
+  source and tests.
+- **[docs/FRAMEWORK_COMPATIBILITY.md](docs/FRAMEWORK_COMPATIBILITY.md)** —
+  15 framework capabilities with API, coverage, limits, and a verified
+  POORIA example each.
+- **Subsystem guides**: [JSON](docs/JSON.md) ·
+  [Filesystem](docs/FILESYSTEM.md) · [Networking](docs/NETWORKING.md) ·
+  [Developer tooling](docs/DEVELOPER_TOOLING.md) — plus the honest
+  non-claims: [Async runtime](docs/ASYNC_RUNTIME.md) (staged) ·
+  [Database connectivity](docs/DATABASE_CONNECTIVITY.md) (blocked).
+- **[CHANGELOG.md](CHANGELOG.md)** — notable changes with test evidence
+  (pre-1.0; no releases published).
 - **[bench/README.md](bench/README.md)** — micro-benchmark harness: measure
   before optimizing; machine-dependent numbers, no cross-language claims.
 - **[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)** — build, test, style and
