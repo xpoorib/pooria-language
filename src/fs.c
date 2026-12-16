@@ -3,9 +3,17 @@
 #include "common.h"
 
 #include <errno.h>
+#include <time.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#include <share.h>
+#include <fcntl.h>
+#endif
 
 #include "portable.h"
 
@@ -542,4 +550,137 @@ long long fs_mtime(const char *path) {
   struct stat st;
   if (!path || stat(path, &st) != 0) return -1;
   return (long long)st.st_mtime;
+}
+
+/* ---- advisory file locks (spec 12.5) ---------------------------------
+ * Exclusive locks on a lock file, held in a per-process table (64
+ * slots) so the API behaves identically on both platforms:
+ *   - POSIX: fcntl(F_SETLK) write lock (per-process semantics; the
+ *     separate lock file means closing unrelated fds cannot drop it).
+ *   - Windows: LockFileEx exclusive (conflicts even intra-process,
+ *     which the table idempotency already prevents).
+ * timeout_ms is a single-try when 0; retry every 10 ms until it
+ * expires. Lock files are never deleted on unlock (deleting a lock
+ * file that another process holds is a classic race).
+ * Caveat (documented): do not open/close lock files yourself while
+ * a lock is held - POSIX releases fcntl locks when ANY fd to the
+ * file is closed in this process. */
+
+#define FS_LOCK_SLOTS 64
+
+typedef struct {
+  int fd;
+  char *path;
+} FsLockSlot;
+
+static FsLockSlot g_locks[FS_LOCK_SLOTS];
+
+static int fs_lock_try(int fd) {
+#ifdef _WIN32
+  HANDLE h = (HANDLE)_get_osfhandle(fd);
+  if (h == INVALID_HANDLE_VALUE) return -1;
+  OVERLAPPED ov;
+  memset(&ov, 0, sizeof ov);
+  if (LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &ov))
+    return 0;
+  DWORD e = GetLastError();
+  return (e == ERROR_LOCK_VIOLATION || e == ERROR_IO_PENDING) ? 1 : -1;
+#else
+  struct flock fl;
+  memset(&fl, 0, sizeof fl);
+  fl.l_type = F_WRLCK;
+  fl.l_whence = SEEK_SET;
+  fl.l_start = 0;
+  fl.l_len = 0;
+  if (fcntl(fd, F_SETLK, &fl) == 0) return 0;
+  return (errno == EACCES || errno == EAGAIN) ? 1 : -1;
+#endif
+}
+
+static void fs_lock_release(int fd) {
+#ifdef _WIN32
+  HANDLE h = (HANDLE)_get_osfhandle(fd);
+  if (h != INVALID_HANDLE_VALUE) {
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof ov);
+    UnlockFileEx(h, 0, MAXDWORD, MAXDWORD, &ov);
+  }
+#else
+  struct flock fl;
+  memset(&fl, 0, sizeof fl);
+  fl.l_type = F_UNLCK;
+  fl.l_whence = SEEK_SET;
+  fcntl(fd, F_SETLK, &fl);
+#endif
+}
+
+int fs_lock(const char *path, int timeout_ms) {
+  if (!path || !*path || timeout_ms < 0) return -1;
+  for (int i = 0; i < FS_LOCK_SLOTS; i++)
+    if (g_locks[i].path && strcmp(g_locks[i].path, path) == 0) return 0; /* idempotent */
+  int slot = -1;
+  for (int i = 0; i < FS_LOCK_SLOTS; i++)
+    if (!g_locks[i].path) { slot = i; break; }
+  if (slot < 0) return -1; /* table full */
+#ifdef _WIN32
+  int fd = _open(path, _O_RDWR | _O_CREAT, _S_IREAD | _S_IWRITE);
+#else
+  int fd = open(path, O_RDWR | O_CREAT, 0600);
+#endif
+  if (fd < 0) return -1;
+  int waited = 0;
+  for (;;) {
+    int r = fs_lock_try(fd);
+    if (r == 0) break;
+    if (r < 0 || waited >= timeout_ms) {
+#ifdef _WIN32
+      _close(fd);
+#else
+      close(fd);
+#endif
+      return -1;
+    }
+#ifdef _WIN32
+    Sleep(10);
+#else
+    {
+      struct timespec ts;
+      ts.tv_sec = 0;
+      ts.tv_nsec = 10 * 1000 * 1000;
+      nanosleep(&ts, NULL);
+    }
+#endif
+    waited += 10;
+  }
+  g_locks[slot].fd = fd;
+  g_locks[slot].path = por_strdup(path);
+  if (!g_locks[slot].path) {
+    fs_lock_release(fd);
+#ifdef _WIN32
+    _close(fd);
+#else
+    close(fd);
+#endif
+    return -1;
+  }
+  return 0;
+}
+
+int fs_unlock(const char *path) {
+  if (!path || !*path) return -1;
+  for (int i = 0; i < FS_LOCK_SLOTS; i++) {
+    if (g_locks[i].path && strcmp(g_locks[i].path, path) == 0) {
+      fs_lock_release(g_locks[i].fd);
+#ifdef _WIN32
+      _close(g_locks[i].fd);
+#else
+      close(g_locks[i].fd);
+#endif
+      free(g_locks[i].path);
+      g_locks[i].path = NULL;
+      g_locks[i].fd = -1;
+      return 0;
+    }
+  }
+  return -1;
 }

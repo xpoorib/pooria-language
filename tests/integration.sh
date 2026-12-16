@@ -1136,5 +1136,44 @@ fi
 kill "$WEB_PID" 2>/dev/null
 wait "$WEB_PID" 2>/dev/null
 
+# --- cross-process file lock (spec 12.5) -------------------------------
+cat > "$TMP/lock_holder.por" <<'POR_EOF'
+use Files.
+use Time.
+let p as Text be Files.env_or("POR_LOCK_PATH", ".").
+if Files.lock(p, 0) then
+  print("held").
+else
+  print("failed").
+end
+Time.sleep(8000).
+Files.unlock(p).
+print("released").
+POR_EOF
+cat > "$TMP/lock_try.por" <<'POR_EOF'
+use Files.
+let p as Text be Files.env_or("POR_LOCK_PATH", ".").
+print(to_text(Files.lock(p, 0))).
+POR_EOF
+export POR_LOCK_PATH="$TMP/lockprobe"
+"$POR" run "$TMP/lock_holder.por" > "$TMP/lock_holder.log" 2>&1 &
+LOCK_PID=$!
+held=""
+for _ in $(seq 1 50); do
+  held=$(head -1 "$TMP/lock_holder.log" 2>/dev/null)
+  if [ -n "$held" ]; then break; fi
+  sleep 0.1
+done
+check "fs-lock-holder" 0 "held" cat "$TMP/lock_holder.log" /dev/null
+if [ "$held" = "held" ]; then
+  check "fs-lock-cross-process" 0 "false" $POR run "$TMP/lock_try.por"
+fi
+kill "$LOCK_PID" 2>/dev/null
+wait "$LOCK_PID" 2>/dev/null
+if [ "$held" = "held" ]; then
+  check "fs-lock-after-release" 0 "true" $POR run "$TMP/lock_try.por"
+fi
+unset POR_LOCK_PATH
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

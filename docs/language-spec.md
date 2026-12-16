@@ -855,6 +855,29 @@ rather than raising. `read_lines` splits on `\n`.
   environment (names containing `=` are ignored). Faults use kind
   `fs`.
 
+**Advisory locks.**
+
+```
+Files.lock(path as Text, timeout_ms as Int) as Bool
+Files.unlock(path as Text) as Bool
+```
+
+- `lock` creates the file if needed and takes an **exclusive**
+  OS-level lock (`fcntl` write lock on POSIX, `LockFileEx` on
+  Windows), retrying every 10 ms up to `timeout_ms` (0 = one try).
+  Returns `true` when held; re-locking the same path in the same
+  process is an idempotent `true`; `false` on timeout/failure.
+- `unlock` releases this process's lock (`true`), or returns
+  `false` when the path is not held by this process.
+- Lock files are **never deleted** on unlock (deleting a lock file
+  another process holds is a race). Do not open/close lock files
+  yourself while a lock is held: POSIX releases `fcntl` locks when
+  any file descriptor to that file is closed in the process.
+- Cross-process exclusive; not a queue/fairness guarantee (a waiter
+  may lose races - callers must tolerate `false` and retry).
+- Max 64 held locks per process.
+
+
 ### 12.6 Time
 
 `now()` wall-clock milliseconds (`Int`), `clock()` **monotonic** seconds
