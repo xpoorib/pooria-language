@@ -643,3 +643,26 @@ run the integration suite with `bash`.
 - **Evidence**: this file; `docs/STATUS.md` test table; spec.sh,
   integration.sh (`web-live-roundtrip`, `api-crud`, `db-persist-*`,
   cross-process lock), examples.sh.
+
+### Continuation note (same session, CI follow-up)
+
+- **`1339e50` fix(fs,http,tests)** pushed: `LOCKFILE_FAIL_IMMEDIATELY`
+  in `fs_lock_try` (Windows timeout-0 bug — fs-lock cases now GREEN on
+  MSYS2), CR-safe port extraction (web-live + api-crud), curl
+  `--globoff`, api-crud failure diagnostics (client DBG line + server
+  log dump in the suite). Local `make test` 659/149/112/69/21/124.
+- **OPEN: Windows MSYS2 CI still fails 2/105 integration cases.**
+  Known facts (from annotations of run 49903878354, commit `1339e50`):
+  api-crud logs `POST /api/items -> 400` on the first create and the
+  client then `JSON.parse: unexpected end of input (byte 0)` at
+  client.por line 20 (empty response body); the second failing case's
+  name was not in the annotations (likely web-live or
+  fs-lock-after-release). Linux/macOS/Clang/ASan/fuzz/VS Code all
+  green; macOS was `cancelled` (infra, rerun with `gh run rerun
+  <id> --failed`).
+- **Next actions**: fetch full Windows job log (log zip endpoint
+  EOFs from the sandbox — retry or use the Actions UI) to read the
+  client `DBG c1 status=… body=[…]` line and the second FAIL name;
+  likely suspects: request-body read path or response write on
+  MSYS2 sockets, or CRLF in server-generated port/log text
+  elsewhere. Do NOT weaken the transcript assertions to get green.
