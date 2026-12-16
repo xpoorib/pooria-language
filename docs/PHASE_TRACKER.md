@@ -568,3 +568,26 @@ run the integration suite with `bash`.
   `else`+newline+`if` parses as an else-if chain (ONE `end`), `fix`
   is immutable (`let` is mutable), `from` is reserved, member access
   on `Any` is rejected (use typed `List[Dirty]` / `expect_*`).
+- **Binary I/O & persistent storage milestone (2026-12-16)** —
+  branch realigned onto `main` `951820c` (owner merged PR #16 at
+  `0cf6271` — generics only; Binary/DB work re-based via merge
+  `d2a67ac`; workspace HEAD reset #3 + shallow-clone "unrelated
+  histories" both recovered with fetch --unshallow). Shipped on top
+  of the merged Binary module: (a) byte buffers
+  `zeros/append/slice/concat/copy/equal/compare` + `Encoding`
+  module (strict RFC 4648 base64 + hex), spec §12.10 buffers table
+  with the documented Bytes-vs-List trade-off and new §12.11;
+  (b) record format **v1 version byte**, two-process persistence
+  proof (`db-persist-write`/`db-persist-read`), examples.sh gate
+  for `examples/database-readiness/` (15→25 examples), and the
+  `fs_temp_dir` absolutization fix (relative TMPDIR scattered temp
+  dirs into the tree — regression test sets TMPDIR=.); (c) `binrec`
+  fuzz target (8th) with 6 corpus seeds — smoke 8/8; (d) docs sync:
+  STATUS (650/149/113/69/25/99, 12 modules), FINAL_ROADMAP phase
+  4/5/9 rows, CHANGELOG → PR #17, SQLite feasibility evaluation
+  (vendored amalgamation = the path, public-domain/MIT-0, owner
+  approval required to vendor).
+- **Defects caught before release**: `bin_zeros` NULL-deref
+  segfault (spec case rc=139 → fixed NULL-safe `bin_bytes_list`);
+  base64 strictness ordering (test inputs adjusted to hit the
+  intended checks).

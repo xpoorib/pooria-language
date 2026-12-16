@@ -11,9 +11,35 @@ Entries are only written once a change is verified by the test suites
 (`make test`, `make test-asan`) and by CI on all three platform
 families.
 
-## [Unreleased] — open as PR #16
+## [Unreleased] — open as PR #17
 
 ### Added
+
+- **Byte buffers** (spec §12.10): `Binary.zeros/append/slice/
+  concat/copy/equal/compare` over validated `List[Int]` (16 Mi cap,
+  out-of-range slices fault, design trade-off documented in spec).
+- **Encoding module** (spec §12.11, 12th stdlib module): strict
+  canonical RFC 4648 base64 (`base64_encode/decode`) plus
+  `hex_encode/hex_decode`.
+- **Cross-process persistence proof**: `persist_write.por` →
+  `persist_read.por` (separate `por run` processes) asserting
+  reopen + WAL recovery + record/page validation;
+  `examples/database-readiness/` now gated by `tests/examples.sh`.
+- **Record format v1 version byte** in the database-readiness
+  example (`[ver u8][klen][vlen][key][value][crc32]`; unknown
+  versions rejected).
+- **`binrec` fuzz target** (8th): CRC-32, strict base64, record
+  header bounds math, fixed-width int decode under adversarial
+  bytes; six corpus seeds; in smoke + libFuzzer CI.
+
+### Fixed
+
+- `fs_temp_dir` now always returns an **absolute** path (a relative
+  `TMPDIR` used to scatter `pooria-tmp-*` directories into the
+  working directory); POSIX falls back to `/tmp` before the working
+  directory. Regression test sets `TMPDIR=.`.
+- `bin_zeros` → `Binary.bytes_list` NULL-deref segfault (caught by
+  the new spec case before release).
 
 - **Binary module** (spec §12.10): byte buffers as validated
   `List[Int]`, random-access file handles (`open/read/read_at/
@@ -113,10 +139,10 @@ families.
 
 ### Test results at this revision (local, `make test` rc=0)
 
-unit **589/0** · pkg **149/0** · integration **93/93** · package
-**69/69** · examples **15/15** · spec **75/75** · fuzz 7/7 ·
-`make test-asan` rc=0 (leaks on) · VS Code `npm test` 89 passing ·
-CI 7/7 (Ubuntu GCC, Ubuntu Clang, Windows MSYS2 UCRT64, macOS,
-ASan/UBSan+leaks, libFuzzer, VS Code).
+unit **650/0** · pkg **149/0** · integration **113/113** · package
+**69/69** · examples **25/25** · spec **99/99** · fuzz **8/8** ·
+`make test-asan` rc=0 (leaks on) · VS Code `npm test` 89 passing
+(12 modules/234 symbols). (2026-12-16, binary/persistence
+milestone; CI history: PRs #15/#16 green 7/7.)
 
 [Unreleased]: https://github.com/xpoorib/pooria-language/compare/main...arena/e7904d41-pooria-language
