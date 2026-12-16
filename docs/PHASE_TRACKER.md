@@ -459,3 +459,41 @@ run the integration suite with `bash`.
   documented-blocked) → audit M4 remainder (pkg zip e2e,
   registry/semver, Win/macOS HTTP) → M3 type/VM/GC audit → final
   reports. PR #15 stays open; owner merges.
+
+### Addendum — docs suite shipped (`8b6e85a`…`5ce21d6`)
+
+- **`SECURITY.md`** (`8b6e85a`): threat model, evidence-linked
+  enforced properties (bytecode validation, hardening tests, atomic
+  writes, zip rules, scheme-allowlisted shell-free curl, lockfile
+  SHA-256, no exec native), explicit non-claims (`por run` not a
+  sandbox, F-9, no signing, fuzz gaps, ASCII Content-Length),
+  platform policy, verification commands.
+- **`docs/FRAMEWORK_READINESS_AUDIT.md`** (`54b8a1f`): 32
+  subsystems classified (Implemented/Partial/Missing/Experimental)
+  with named sources and tests; historical audits labeled.
+- **`docs/FRAMEWORK_COMPATIBILITY.md`** (`88fa739`): 15
+  capabilities — API, location, status, coverage, limits, example.
+  **All 15 examples `por check`-verified against the built binary;
+  14 executed** (outputs recorded in the doc).
+- **`CHANGELOG.md`** (`4c9ec49`): Keep-a-Changelog Unreleased section
+  scoped to PR #15 with commit hashes and exact suite counts; no
+  releases, pre-1.0 policy stated.
+- **Subsystem guides** (`5ce21d6`): `docs/JSON.md`,
+  `FILESYSTEM.md`, `NETWORKING.md`, `DEVELOPER_TOOLING.md` (claims
+  probed against the binary: JSON error text/pretty shape, package
+  commands are TOP-LEVEL `por init/install/…`, `dis`/`repl` rows),
+  honest `ASYNC_RUNTIME.md` (staged) and `DATABASE_CONNECTIVITY.md`.
+  README Documentation section links all of the above.
+- **DB decision recorded**: **documented-blocked** — no driver, no
+  support claim; vendored amalgamation is the recorded reopen path
+  (`docs/DATABASE_CONNECTIVITY.md`).
+- **Stale-claim sweep**: ROADMAP tool table had `por fmt`/`por test`
+  as planned and networking as planned — now shipped rows with
+  evidence; new rows for JSON/Files/Conversion and lint/doc/clean.
+  STATUS: stdlib row covers 10 modules, front-end evidence updated
+  to the 555-check suite, limitation bullet no longer calls the
+  real lint/doc/clean stubs, release-engineering row acknowledges
+  CHANGELOG.
+- **Next**: audit M4 remainder (pkg zip e2e, registry/semver,
+  Win/macOS HTTP), M3 type/VM/GC audit, final reports; then the
+  mission's closing summary. PR #15 stays open; owner merges.

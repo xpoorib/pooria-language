@@ -18,23 +18,22 @@ So the system-library route is unavailable here, and CI would be
 equally unable to rely on a preinstalled SQLite on the three platform
 families without adding a dependency the project does not control.
 
-## Decision still open (tracked in `docs/PHASE_TRACKER.md`)
+## Decision (recorded 2026-12-13): documented-blocked
 
-1. **Vendor the amalgamation** — drop `sqlite3.c`/`sqlite3.h`
-   (public-domain amalgamation, e.g. from the official or PyPI
-   sdist) into the tree, build it with the toolchain, expose a
-   narrow native surface. Cost: a large generated C file in-repo,
-   build-time increase, and a maintenance cadence for upstream
-   drops. Benefit: zero external dependency, hermetic tests.
-2. **Documented-blocked** — ship the driver interface + docs with
-   the feature marked Missing until an environment provides SQLite
-   (system package or vendored later). Cost: a framework that needs
-   SQL cannot be built on POORIA yet. Benefit: no vendored blob, no
-   fake support.
+After probing this environment (no headers, no binary, no
+`pkg-config`), the project chooses **documented-blocked** for now:
 
-Neither option is implemented yet; choosing silently is not allowed
-— the choice will be recorded here and in the readiness audit when
-made.
+- POORIA ships **no** database driver and claims **no** database
+  support; this document and the readiness audit (row 19) are the
+  authoritative statement.
+- When a real workload requires SQL, the implementation path is
+  **option 1 (vendor the amalgamation)** — a public-domain
+  `sqlite3.c`/`sqlite3.h` drop, built with the existing toolchain —
+  executed under the contract below, with tests landing in the same
+  change. Until that change exists, option 1 is a plan, not a
+  feature.
+- Choosing silently (or advertising a stub) is not allowed; this
+  section and `docs/PHASE_TRACKER.md` carry the decision.
 
 ## Contract a future implementation must satisfy
 

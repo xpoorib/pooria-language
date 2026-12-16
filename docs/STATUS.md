@@ -43,12 +43,12 @@ objects, message/kind strings, raise paths).
 
 | area | status | evidence / note |
 |---|---|---|
-| front end (lex/parse/sema, recovery, diagnostics) | **tested** | 453 unit checks; 51-probe type battery; hoisting (spec §4.2) |
+| front end (lex/parse/sema, recovery, diagnostics) | **tested** | unit suite (555 checks); 51-probe type battery; hoisting (spec §4.2) |
 | type system incl. T-1 literal join | **tested** | spec §5.2 join rule; rule-2 `Any` edge documented as bounded (`DESIGN-generics.md`) |
 | bytecode verifier | **tested** | structural + jump + stack dataflow; 3 new rules (capture count, init upvalues, frame bounds); negative `.pbc` battery + fuzz `pbc` target |
 | VM execution | **tested** | overflow/div-zero/bounds/stack faults graceful; cycle-safe printing (depth 64) |
 | garbage collector | **tested** | **fixed 2026-12-14**: previously never freed (G-1); now iterative mark + exact accounting; long-run probe 30M allocs under 400 MB passes |
-| stdlib (Math/Strings/Collections/IO/Files/Time) | **tested** | spec §12 tests; `lib/*.por` |
+| stdlib (Math/Strings/Collections/IO/Files/Time/JSON/Conversion/Net/HTTP) | **tested** | spec §12 tests; `lib/*.por` (10 modules, 90 natives); integration json/files/net/http checks |
 | package manager | **mostly complete** | manifest/semver/lockfile/SHA-256/offline/local+remote registries; 149+69 tests; remote-registry policy = approval-gated |
 | `por` CLI: run/check/build/dis/repl/version/help/pkg | **tested** | integration + package suites |
 | `por test` | **tested** | recursive `*_test.por` discovery, per-file pass/fail with stage + timing, `--json`, `--verbose`; exit 0/1/2; integration suite |
@@ -64,15 +64,15 @@ objects, message/kind strings, raise paths).
 | CI: Ubuntu gcc, ASan, Windows MSYS2, VS Code, **Clang, libFuzzer, macOS** | **tested** | `.github/workflows/ci.yml` (7 jobs); MSVC unsupported (documented); macOS claims only if job green |
 | GitHub Linguist | **blocked (upstream policy)** | ≥2000 files/yr usage rule; actual POORIA files ≈ 0 — `GITHUB_LINGUIST_SUPPORT.md` |
 | self-hosting | **not started** | assessment-only phase pending |
-| release engineering | **partial** | `release.yml` exists; CHANGELOG/install/versioning docs missing |
+| release engineering | **partial** | `release.yml` exists; `CHANGELOG.md` present (Unreleased/PR #15, evidence-linked); install/versioning docs still thin; no releases published |
 
 ## Known limitations (honest list)
 
 - `zip_extract` end-to-end extraction is not fuzzed (filesystem writes
   during runs) — read-only parsing and `zip_path_safe` are fuzzed;
   extraction is covered by package tests. Explicitly incomplete.
-- Linter/`por lint`, `por doc`, `por clean`, `por lsp` and `por dbg` are
-  stubs; claims stop at exit code 2. (`por fmt` and `por test` are real
+- `por lsp` and `por dbg` are honest stubs; claims stop at exit code 2.
+  (`por lint`, `por doc`, `por clean`, `por fmt` and `por test` are real
   and tested — see the CLI table above.)
 - No coverage measurement exists; none is claimed.
 - Pre-existing GCC -O1 false-positive warnings on nonnull-by-convention
