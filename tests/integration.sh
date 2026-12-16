@@ -1120,7 +1120,7 @@ POR_EOF
 WEB_PID=$!
 web_port=""
 for _ in $(seq 1 50); do
-  web_port=$(sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' "$TMP/web_server.log" 2>/dev/null | head -1)
+  web_port=$(tr -d '\r' < "$TMP/web_server.log" 2>/dev/null | sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -1)
   if [ -n "$web_port" ]; then break; fi
   sleep 0.1
 done
@@ -1149,15 +1149,17 @@ done
 if ! grep -q listening "$TMP/api-server.log" 2>/dev/null; then
   echo "FAIL server (api-crud) start"; cat "$TMP/api-server.log"; fail=$((fail+1))
 else
-  API_PORT=$(sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' "$TMP/api-server.log" | head -1)
+  API_PORT=$(tr -d '\r' < "$TMP/api-server.log" | sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -1)
   if POR_API_PORT="$API_PORT" "$POR" run examples/api-readiness/client.por > "$TMP/api-crud.out" 2>&1; then
     if [ "$(cat "$TMP/api-crud.out")" = "$(printf '201 1\n201 2\n200 2\n200 Keyboard\n200 69\n200 69\n204\n404\n400\n400\n404\n200 up')" ]; then
       echo "ok server (api-crud, full CRUD lifecycle)"; pass=$((pass+1))
     else
-      echo "FAIL transcript (api-crud)"; cat "$TMP/api-crud.out"; fail=$((fail+1))
+      echo "FAIL transcript (api-crud)"; cat "$TMP/api-crud.out"
+      echo "--- api server log:"; cat "$TMP/api-server.log"; fail=$((fail+1))
     fi
   else
-    echo "FAIL run client (api-crud)"; cat "$TMP/api-crud.out"; fail=$((fail+1))
+    echo "FAIL run client (api-crud)"; cat "$TMP/api-crud.out"
+    echo "--- api server log:"; cat "$TMP/api-server.log"; fail=$((fail+1))
   fi
 fi
 kill "$APISRV" 2>/dev/null; wait "$APISRV" 2>/dev/null

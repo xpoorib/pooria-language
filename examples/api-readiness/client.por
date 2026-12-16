@@ -14,6 +14,9 @@ function data_obj(r as Map[Any, Any]) as Map[Any, Any]
 end
 
 let c1 be HTTP.post(base + "/api/items", "{\"name\":\"Keyboard\",\"price\":79}").
+if Conversion.expect_int(c1["status"]) != 201 then
+  print("DBG c1 status=" + to_text(Conversion.expect_int(c1["status"])) + " body=[" + Conversion.expect_text(c1["body"]) + "]").
+end
 print(to_text(Conversion.expect_int(c1["status"])) + " " + to_text(Conversion.expect_int(data_obj(c1)["id"]))).
 
 let c2 be HTTP.post(base + "/api/items", "{\"name\":\"Mouse\",\"price\":25}").

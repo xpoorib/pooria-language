@@ -581,7 +581,11 @@ static int fs_lock_try(int fd) {
   if (h == INVALID_HANDLE_VALUE) return -1;
   OVERLAPPED ov;
   memset(&ov, 0, sizeof ov);
-  if (LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &ov))
+  /* FAIL_IMMEDIATELY: without it LockFileEx blocks until the region
+   * is free, defeating timeout_ms=0 (the try would wait out the
+   * holder and report success instead of a conflict). */
+  if (LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                 0, MAXDWORD, MAXDWORD, &ov))
     return 0;
   DWORD e = GetLastError();
   return (e == ERROR_LOCK_VIOLATION || e == ERROR_IO_PENDING) ? 1 : -1;
