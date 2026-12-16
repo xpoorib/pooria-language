@@ -520,5 +520,48 @@ let x be Encoding.base64_decode("ab!d").'
 fault_msg "12.11 base64 non-canonical" "non-canonical"   'use Encoding.
 let x be Encoding.base64_decode("Zh==").'
 
+# --- 7 closure capture order (regression: use BEFORE capture) ----------
+run_ok "7 capture order params" $'first=7\nsecond=7'   'use Conversion.
+type Req { path as Text }
+function chain(mws as List[Any], i as Int, handler as Func, req as Req) as Int
+  if i >= len(mws) then
+    return Conversion.expect_int(handler(req)).
+  end
+  let next be function(r as Req) as Int
+    return chain(mws, i + 1, handler, r).
+  end.
+  return Conversion.expect_int(next(req)).
+end
+let mws as List[Any] be [].
+let h be function(req as Req) as Int
+  return 7.
+end.
+let rq be Req { path: "/" }.
+print("first=" + to_text(chain(mws, 0, h, rq))).
+let mws2 as List[Any] be [1].
+print("second=" + to_text(chain(mws2, 0, h, rq))).'
+run_ok "7 capture order locals" "20"   'use Conversion.
+function f() as Int
+  let x as Int be 10.
+  let before as Int be x.
+  let g be function() as Int
+    return x.
+  end.
+  return before + Conversion.expect_int(g()).
+end
+print(to_text(f())).'
+run_ok "7 capture order set" "11 11"   'use Conversion.
+function f() as Int
+  let x as Int be 1.
+  let r as Int be x.
+  let g be function() as Int
+    set x to x + 10.
+    return x.
+  end.
+  set r to Conversion.expect_int(g()).
+  return r.
+end
+print(to_text(f()) + " " + to_text(f())).'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

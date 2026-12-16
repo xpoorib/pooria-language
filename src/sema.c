@@ -16,6 +16,12 @@ typedef struct Binding {
   int func_depth;        /* 0 = module top */
   int param_idx;         /* >=0 if parameter */
   Node *decl;
+  /* RES_LOCAL ident nodes that read/assign this binding. A later
+   * closure capture flips their is_cell retroactively: without this,
+   * uses analyzed BEFORE the closure declaration kept is_cell=0 while
+   * the slot was boxed at runtime (Cell leaked as a value). */
+  Node **uses;
+  int n_uses, cap_uses;
 } Binding;
 
 typedef struct {
@@ -132,6 +138,19 @@ static Binding *bind_add(Sema *s, const char *name) {
   memset(b, 0, sizeof *b);
   b->name = arena_strdup(A(s), name);
   return b;
+}
+
+/* Record a same-frame use of `b` so a later capture can fix its
+ * is_cell flag (see Binding.uses). */
+static void note_local_use(Sema *s, Binding *b, Node *e) {
+  if (b->n_uses == b->cap_uses) {
+    int nc = b->cap_uses ? b->cap_uses * 2 : 4;
+    Node **nu = arena_alloc(A(s), sizeof(Node *) * (size_t)nc);
+    for (int i = 0; i < b->n_uses; i++) nu[i] = b->uses[i];
+    b->uses = nu;
+    b->cap_uses = nc;
+  }
+  b->uses[b->n_uses++] = e;
 }
 
 static FuncCtx *fc_top(Sema *s) { return s->fstack[s->n_fstack - 1]; }
@@ -375,6 +394,9 @@ static int capture_into(Sema *s, Binding *b, int depth) {
     src_index = b->slot;
     b->captured = 1;
     if (b->decl) b->decl->captured = 1;
+    /* retroactively box: same-frame uses seen before this point must
+     * load/store the cell, not the raw slot */
+    for (int u = 0; u < b->n_uses; u++) b->uses[u]->is_cell = 1;
     if (b->param_idx >= 0) {
       FuncInfo *dfi = finfo(s, b->func_depth);
       if (dfi && dfi->param_captured) dfi->param_captured[b->param_idx] = 1;
@@ -897,6 +919,7 @@ static Type *sema_ident(Sema *s, Node *e) {
       e->res = RES_LOCAL;
       e->slot = b->slot;
       e->is_cell = b->captured;
+      note_local_use(s, b, e);
       return b->ty ? b->ty : type_any(a);
     }
     /* captured from an enclosing function */
