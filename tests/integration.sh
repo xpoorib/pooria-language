@@ -1136,6 +1136,33 @@ fi
 kill "$WEB_PID" 2>/dev/null
 wait "$WEB_PID" 2>/dev/null
 
+# --- api-readiness: full CRUD stack (Web + API + DB), bg server ------
+API_DB_DIR="$TMP/apidb"
+rm -rf "$API_DB_DIR"; mkdir -p "$API_DB_DIR"
+export POR_API_DB="$API_DB_DIR"
+nohup "$POR" run examples/api-readiness/server.por > "$TMP/api-server.log" 2>&1 &
+APISRV=$!
+for _ in $(seq 1 60); do
+  grep -q listening "$TMP/api-server.log" 2>/dev/null && break
+  sleep 0.2
+done
+if ! grep -q listening "$TMP/api-server.log" 2>/dev/null; then
+  echo "FAIL server (api-crud) start"; cat "$TMP/api-server.log"; fail=$((fail+1))
+else
+  API_PORT=$(sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' "$TMP/api-server.log" | head -1)
+  if POR_API_PORT="$API_PORT" "$POR" run examples/api-readiness/client.por > "$TMP/api-crud.out" 2>&1; then
+    if [ "$(cat "$TMP/api-crud.out")" = "$(printf '201 1\n201 2\n200 2\n200 Keyboard\n200 69\n200 69\n204\n404\n400\n400\n404\n200 up')" ]; then
+      echo "ok server (api-crud, full CRUD lifecycle)"; pass=$((pass+1))
+    else
+      echo "FAIL transcript (api-crud)"; cat "$TMP/api-crud.out"; fail=$((fail+1))
+    fi
+  else
+    echo "FAIL run client (api-crud)"; cat "$TMP/api-crud.out"; fail=$((fail+1))
+  fi
+fi
+kill "$APISRV" 2>/dev/null; wait "$APISRV" 2>/dev/null
+unset POR_API_DB POR_API_PORT
+
 # --- cross-process file lock (spec 12.5) -------------------------------
 cat > "$TMP/lock_holder.por" <<'POR_EOF'
 use Files.

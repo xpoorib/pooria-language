@@ -74,5 +74,14 @@ else
   bad "README opening snippet: $(head -2 "$TMP/err" | tr '\n' ' ')"
 fi
 
+for f in examples/api-readiness/*.por; do
+  [ -e "$f" ] || continue
+  if "$POR" check "$f" > "$TMP/ex.out" 2>&1; then
+    echo "ok example: $(basename "$f") (type-check)"; pass=$((pass+1))
+  else
+    echo "FAIL example: $(basename "$f")"; cat "$TMP/ex.out"; fail=$((fail+1))
+  fi
+done
+
 echo "examples: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
