@@ -1,6 +1,255 @@
 {
   "modules": [
     {
+      "name": "API",
+      "bundled": "lib/API.por",
+      "symbols": [
+        {
+          "name": "ok",
+          "kind": "function",
+          "detail": "function ok(value as Any) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "value",
+              "type": "Any"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "created",
+          "kind": "function",
+          "detail": "function created(value as Any) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "value",
+              "type": "Any"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "no_content",
+          "kind": "function",
+          "detail": "function no_content() as Map[Any,Any]",
+          "params": [],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "fail",
+          "kind": "function",
+          "detail": "function fail(status as Int, code as Text, message as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "status",
+              "type": "Int"
+            },
+            {
+              "name": "code",
+              "type": "Text"
+            },
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "bad_request",
+          "kind": "function",
+          "detail": "function bad_request(message as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "unauthorized",
+          "kind": "function",
+          "detail": "function unauthorized(message as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "forbidden",
+          "kind": "function",
+          "detail": "function forbidden(message as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "not_found",
+          "kind": "function",
+          "detail": "function not_found(message as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "conflict",
+          "kind": "function",
+          "detail": "function conflict(message as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "server_error",
+          "kind": "function",
+          "detail": "function server_error(message as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "body_json",
+          "kind": "function",
+          "detail": "function body_json(req as Request) as Any",
+          "doc": "Body as any JSON value; empty body -> empty object. Invalid JSON\nraises with kind \"json\" (API.errors() turns it into a 400).",
+          "params": [
+            {
+              "name": "req",
+              "type": "Request"
+            }
+          ],
+          "ret": "Any"
+        },
+        {
+          "name": "body_object",
+          "kind": "function",
+          "detail": "function body_object(req as Request) as Map[Any,Any]",
+          "doc": "Body as a JSON object; empty body -> {}. A valid JSON body that is\nnot an object raises an \"API: ...\" fault.",
+          "params": [
+            {
+              "name": "req",
+              "type": "Request"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "body_array",
+          "kind": "function",
+          "detail": "function body_array(req as Request) as List[Any]",
+          "doc": "Body as a JSON array; empty body -> []. A valid JSON body that is\nnot an array raises an \"API: ...\" fault.",
+          "params": [
+            {
+              "name": "req",
+              "type": "Request"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "path_param",
+          "kind": "function",
+          "detail": "function path_param(req as Request, name as Text) as Text",
+          "doc": "Path parameter lookup; missing parameter raises (routing guarantees\n:name segments, so a miss is a programming error).",
+          "params": [
+            {
+              "name": "req",
+              "type": "Request"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "query_int",
+          "kind": "function",
+          "detail": "function query_int(req as Request, name as Text, fallback as Int) as Int",
+          "doc": "Query parameter as Int. Missing OR non-numeric -> fallback\n(lenient by design; validate explicitly with missing_fields-style\nchecks when a wrong value must be a 400).",
+          "params": [
+            {
+              "name": "req",
+              "type": "Request"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "fallback",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "missing_fields",
+          "kind": "function",
+          "detail": "function missing_fields(obj as Map[Any,Any], fields as List[Any]) as List[Any]",
+          "doc": "Names from `fields` that are absent or null in `obj`. Empty result\n= valid. Never raises.",
+          "params": [
+            {
+              "name": "obj",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "fields",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "require",
+          "kind": "function",
+          "detail": "function require(cond as Bool, message as Text) as Void",
+          "doc": "Raise an \"API: ...\" fault unless cond holds.",
+          "params": [
+            {
+              "name": "cond",
+              "type": "Bool"
+            },
+            {
+              "name": "message",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "errors",
+          "kind": "function",
+          "detail": "function errors() as Func",
+          "doc": "FIRST middleware: turns JSON parse faults (kind \"json\") and this\nmodule's validation faults (\"API: \" prefix) into 400 envelopes;\nre-raises everything else for Web's dispatcher (-> 500).",
+          "params": [],
+          "ret": "Func"
+        }
+      ],
+      "doc": "API module: JSON REST helpers on top of Web (spec 12.13).\n\nConventions:\n- Success envelope:   {\"ok\": true,  \"data\": <value>}\n- Error envelope:     {\"ok\": false, \"error\": {\"code\": \"...\", \"message\": \"...\"}}\n- Validation faults raised by this module carry the \"API: \" message\n  prefix; register API.errors() as the FIRST middleware and those\n  (plus JSON parse faults, kind \"json\") become 400 envelopes instead\n  of 500s. Everything else still surfaces as 500."
+    },
+    {
       "name": "Binary",
       "bundled": "lib/Binary.por",
       "symbols": [

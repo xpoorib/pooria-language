@@ -596,5 +596,62 @@ end).
 let m be Web.match_route(a, "/y").
 print(to_text(len(m))).'
 
+# --- 12.13 API ----------------------------------------------------------
+run_ok "12.13 success envelope" "200 {\"data\":42,\"ok\":true}"   'use API.
+use Conversion.
+let r be API.ok(42).
+print(to_text(Conversion.expect_int(r["status"])) + " " + Conversion.expect_text(r["body"])).'
+run_ok "12.13 error envelope" '404 {"error":{"code":"not_found","message":"gone"},"ok":false}'   'use API.
+use Conversion.
+let r be API.not_found("gone").
+print(to_text(Conversion.expect_int(r["status"])) + " " + Conversion.expect_text(r["body"])).'
+run_ok "12.13 missing fields" "b,c"   'use API.
+use Strings.
+use Conversion.
+let m as Map[Any, Any] be {"a": 1, "b": nil}.
+let miss be API.missing_fields(m, ["a", "b", "c"]).
+print(Strings.join(miss, ",")).'
+run_ok "12.13 query_int lenient" "5 0"   'use Web.
+use API.
+let req be Request { method: "GET", path: "/", query: {"n": "5", "bad": "x"}, params: {}, headers: {}, body: "" }.
+print(to_text(API.query_int(req, "n", 99)) + " " + to_text(API.query_int(req, "bad", 0))).'
+run_ok "12.13 errors middleware json" "400"   'use Web.
+use API.
+use Conversion.
+let mw be API.errors().
+let req be Request { method: "POST", path: "/", query: {}, params: {}, headers: {}, body: "{oops" }.
+let next be function(r as Request) as Map[Any, Any]
+  let ignored be API.body_object(r).
+  return API.ok(1).
+end.
+let resp as Map[Any, Any] be Conversion.expect_map(mw(req, next)).
+print(to_text(Conversion.expect_int(resp["status"]))).'
+run_ok "12.13 errors middleware shape" "400"   'use Web.
+use API.
+use Conversion.
+let mw be API.errors().
+let req be Request { method: "POST", path: "/", query: {}, params: {}, headers: {}, body: "[1,2]" }.
+let next be function(r as Request) as Map[Any, Any]
+  let ignored be API.body_object(r).
+  return API.ok(1).
+end.
+let resp as Map[Any, Any] be Conversion.expect_map(mw(req, next)).
+print(to_text(Conversion.expect_int(resp["status"]))).'
+fault_msg "12.13 errors middleware reraise" "boom"   'use Web.
+use API.
+let mw be API.errors().
+let req be Request { method: "GET", path: "/", query: {}, params: {}, headers: {}, body: "" }.
+let next be function(r as Request) as Map[Any, Any]
+  raise "boom".
+end.
+let ignored be mw(req, next).
+print("unreachable").'
+run_ok "12.13 body_array" "2 9"   'use Web.
+use API.
+use Conversion.
+let req be Request { method: "POST", path: "/", query: {}, params: {}, headers: {}, body: "[7, 9]" }.
+let xs as List[Any] be API.body_array(req).
+print(to_text(len(xs)) + " " + to_text(Conversion.expect_int(xs[1]))).'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

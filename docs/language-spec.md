@@ -1143,6 +1143,38 @@ Web.route/match_route/allow_header ...
 **Not in 0.1.** WebSockets, HTTP/2, streaming request bodies,
 keep-alive, server-side sessions/cookies helpers, templating.
 
+### 12.13 JSON API layer (`use API.`)
+
+Envelope and validation helpers over `Web` (§12.12):
+
+```
+API.ok(data) / API.created(data) / API.no_content()
+API.fail(status, code, message)      # generic error envelope
+API.bad_request/unauthorized/forbidden/not_found/conflict/
+    server_error(message)
+API.body_json(req) as Any            # "" body -> {}; bad JSON faults (kind "json")
+API.body_object(req) as Map          # non-object raises "API: ..."
+API.body_array(req) as List[Any]     # non-array raises "API: ..."
+API.path_param(req, name) as Text    # missing raises "API: ..."
+API.query_int(req, name, fallback)   # missing/invalid -> fallback (lenient)
+API.missing_fields(obj, fields)      # absent-or-null names; never raises
+API.require(cond, message)           # raise "API: ..." unless cond
+API.errors()                         # FIRST middleware (see below)
+```
+
+- Envelopes: success `{"ok": true, "data": ...}`, error
+  `{"ok": false, "error": {"code": "...", "message": "..."}}`.
+- `API.errors()` converts JSON parse faults (kind `json`) and this
+  module's `"API: "`-prefixed validation faults into **400**
+  envelopes; all other faults are re-raised and become 500s via
+  `Web`. Register it first: `Web.middleware(a, API.errors())`.
+- The `"API: "` prefix is the module's error channel (POORIA
+  `raise "text"` always produces kind `error`; kinds cannot be set
+  from library code) - it is part of this section's contract.
+
+**Not in 0.1.** Authentication/authorization primitives, pagination
+helpers, content negotiation, OpenAPI generation.
+
 ## 13. Compatibility policy
 
 **Before 1.0.** POORIA is pre-1.0: syntax, semantics, the standard
