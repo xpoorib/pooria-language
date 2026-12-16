@@ -25,6 +25,7 @@ repository, not against documentation claims. Labels:
 | Async/threads/channels | **Missing** | `docs/ASYNC_RUNTIME.md` |
 | Text file I/O (`Files`, atomic write, temp files) | Implemented+Tested | unit `test_fs_io_safety`; spec §12.5 |
 | **Binary I/O (seek/read/write/encode)** | Implemented+Tested | spec §12.10; unit `test_binio`; integration `binary-*`; spec §12.10 cases |
+| Database foundations (pages/KV/index/tx/WAL/recovery) | Implemented+Tested (readiness example) | `examples/database-readiness/` demo, integration `db-readiness` |
 | JSON | Implemented+Tested | spec §12.8 |
 | TCP sockets + HTTP client (`Net`, `HTTP`) | Implemented+Tested | spec §12.9; integration HTTP fixtures |
 | HTTP server primitives | Partial — `Net.tcp_*` only; no method table, no HEAD/OPTIONS, no limits | PoC `examples/framework-readiness` |
@@ -130,7 +131,7 @@ repository, not against documentation claims. Labels:
 | # | Work | Proof required |
 |---|---|---|
 | P1 | ~~Binary I/O module~~ **done** (`Binary.*`, spec §12.10) | unit 625/0 · integration 98/98 · spec 88/88 · ASan green |
-| P2 | `examples/database-readiness/` (pages, records, KV, index, tx, WAL, recovery) | executable via `por run`; survives reopen; rollback + corruption detection |
+| P2 | ~~`examples/database-readiness/`~~ **done** (pages, records, KV, index, tx, WAL, recovery, integrity) | demo prints all 8 proofs + torn-tail + corruption detection; integration `db-readiness` 106/106 |
 | P3 | In-library HTTP server foundation (method table, parser limits, lifecycle) | multi-method server tests in integration.sh |
 | P4 | `examples/framework-readiness/` automated integration tests | scripted client suite, added to tests/examples or CI |
 | P5 | `examples/api-readiness/` REST CRUD + validation + versioning | real HTTP requests against the running server |

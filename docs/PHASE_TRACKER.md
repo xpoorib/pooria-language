@@ -553,3 +553,18 @@ run the integration suite with `bash`.
   Workspace HEAD reset recurred (stranded at `efef743`, tip object
   missing locally): recovered via `git add -A` → fetch tip →
   `git reset --soft <tip>` → verified staged diff = only new work.
+- **Mission P2 — database readiness example**:
+  `examples/database-readiness/` (8 modules: dbutil, page, store,
+  index, wal, db, demo + README). Slotted 4096-byte pages with
+  CRC-32, length-prefixed records, first-fit allocation, persistent
+  64-bucket hash index (bucket = slotted page), transactions with
+  WAL-backed commit/rollback and transactional index stashing,
+  redo recovery with checkpoint, torn-tail truncation, integrity
+  scan. Commit ordering: WAL durable → index → pages → durable (all
+  crash windows redo-consistent). Demo output asserted byte-exact in
+  integration (`db-readiness` + per-file `por check`); integration
+  98 → **106**. Full suite 625/149/106/69/15/88 rc=0; ASan rc=0.
+  Syntax lessons re-confirmed: bare `end` after `while/if/rescue`,
+  `else`+newline+`if` parses as an else-if chain (ONE `end`), `fix`
+  is immutable (`let` is mutable), `from` is reserved, member access
+  on `Any` is rejected (use typed `List[Dirty]` / `expect_*`).

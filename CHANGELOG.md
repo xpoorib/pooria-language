@@ -24,6 +24,14 @@ families.
   Bounds: 4 MiB/read, 64 MiB/write, 64 handles. New `Binary`
   stdlib module (11th); `src/binio.{h,c}`. ASan caught and fixed a
   `str_new` literal overrun in `to_hex`.
+- **Database readiness example** (`examples/database-readiness/`):
+  slotted 4 KiB pages with CRC, length-prefixed records, persistent
+  key-value store, 64-bucket hash index, transactions with
+  commit/rollback (index ops stashed transactionally), append-only
+  WAL with redo recovery + torn-tail truncation, integrity scan that
+  detects injected corruption. 8 POORIA modules; the demo prints all
+  proofs and is asserted byte-exact by integration `db-readiness`
+  (integration 98 → 106).
 - **Ecosystem readiness audit**:
   `docs/POORIA_ECOSYSTEM_READINESS_AUDIT.md` — verified status,
   risks, and prioritized plan for the framework/database/API

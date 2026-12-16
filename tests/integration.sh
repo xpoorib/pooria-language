@@ -1042,5 +1042,16 @@ let x be Binary.bytes_str([255, 254]).
 EOF
 check "binary-utf8-fault" 1 "(ignore)" $POR run "$TMP/binbad3.por"
 
+# --- database readiness (examples/database-readiness) ------------------
+check "db-readiness" 0 "$(printf '1 create: 4096 bytes\n2 page: 1 row-one\n3 record: ok=true value=v\n4 reopen: alice counter=42\n5 index: page=1 slot=1\n6 tx: commit=true rollback_absent=true\n7 recovery: replayed=2 crashkey=survived\n7b torn tail: replayed=0 crashkey=survived\n8 integrity: ok=2 bad_before=0 bad_after_corrupt=1\nALL OK')" $POR run "examples/database-readiness/demo.por"
+# every file in the example must compile on its own too
+for f in examples/database-readiness/*.por; do
+  if $POR check "$f" >/dev/null 2>&1; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL db-check $(basename "$f")"
+  fi
+done
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
