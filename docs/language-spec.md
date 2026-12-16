@@ -1198,6 +1198,49 @@ API.errors()                         # FIRST middleware (see below)
 **Not in 0.1.** Authentication/authorization primitives, pagination
 helpers, content negotiation, OpenAPI generation.
 
+### 12.14 Database (`use DB.`)
+
+A persistent key-value store implemented in POORIA on the page/WAL
+format documented in `examples/database-readiness/README.md` and
+summarized in `lib/DB.por`. Storage readiness - not a DBMS.
+
+```
+DB.open(path as Text) as Db        # create-or-recover; locks path+".lock"
+DB.close(db as Db) as Void         # flush, release lock
+DB.put(db, key, val) as Bool       # val: List[Int] bytes
+DB.get(db, key) as List[Any]       # [1, value] | [0, []] | [-1, []] corrupt
+DB.delete(db, key) as Bool
+DB.begin/commit/rollback(db) as Void
+DB.integrity(db) as List[Any]      # [ok_pages, bad_pages]
+DB.last_recovery as Int            # page images replayed by the last open()
+DB.make_record/record_ok/record_value   # record format v1 helpers
+```
+
+- **Process safety**: `open` takes an exclusive `Files.lock`
+  (§12.5) on `path + ".lock"` with a 2 s timeout and raises
+  `"DB: database is locked by another process: ..."` on failure; a
+  second `open` of the same path in one process raises
+  `"DB: already open in this process: ..."`. `close` releases both.
+  Concurrent writers are rejected, never queued.
+- **Transactions**: `begin` starts a transaction; uncommitted page
+  images live in memory; `commit` makes the WAL durable first, then
+  applies the index, then writes pages durably (redo order);
+  `rollback` discards them. Calls outside a transaction raise.
+- **Recovery**: `open` replays committed WAL images (idempotent
+  redo), truncates a torn tail, and checkpoints the log to empty;
+  the replayed count is exposed as `DB.last_recovery`.
+- **Records (format v1)**: `[version u8=1][klen u16][vlen u16]
+  [key][value][crc32]`. `record_ok` rejects unknown versions,
+  length mismatches and CRC failures; `get` on a corrupt record
+  returns `[-1, []]` - never a partial value.
+- **Limits**: page 4096 B; keys/values sized to fit a page; 64-bucket
+  hash index; single writer; no queries, secondary indexes,
+  compaction, replication or fairness guarantees on lock waits.
+- Non-transactional `put` writes pages directly (no WAL redo path).
+
+**Not in 0.1.** SQL, cursors/scan API, TTL, backups, multi-writer
+concurrency.
+
 ## 13. Compatibility policy
 
 **Before 1.0.** POORIA is pre-1.0: syntax, semantics, the standard

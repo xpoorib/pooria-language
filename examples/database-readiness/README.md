@@ -1,9 +1,12 @@
 # POORIA Database Readiness
 
 Proof that POORIA can implement a persistent database engine in the
-language itself. **This is a readiness demonstration, not a
-production DBMS** — single-process, single-threaded, no locking, no
-concurrency control.
+language itself. The engine now lives in the standard library as
+**`lib/DB.por`** (`use DB.`); this directory holds the runnable
+proofs. **This is a readiness demonstration, not a production
+DBMS** — single writer per database (enforced with an exclusive
+file lock on `path + ".lock"`), no in-process concurrency, no
+queries.
 
 Run it:
 
@@ -20,15 +23,16 @@ must print `ALL OK`).
 
 | # | Capability | Where |
 |---|---|---|
-| 1 | Binary database file creation (header page + CRC) | `store.por` |
-| 2 | Page creation and reading (4096-byte slotted pages) | `page.por` |
-| 3 | Record serialization/deserialization (length-prefixed + CRC) | `db.por` `make_record`/`record_ok` |
-| 4 | Persistent key-value storage surviving process restart | `db.por` `put`/`get`, demo step 4 |
+| 1 | Binary database file creation (header page + CRC) | `DB.store_create` |
+| 2 | Page creation and reading (4096-byte slotted pages) | `DB.page_new`/`DB.page_get` |
+| 3 | Record serialization/deserialization (length-prefixed + CRC) | `DB.make_record`/`DB.record_ok` |
+| 4 | Persistent key-value storage surviving process restart | `DB.put`/`DB.get`, demo step 4 |
 | 4b | **Separate-process** reopen + recovery (write in one `por run`, read in another) | `persist_write.por` → `persist_read.por`, integration `db-persist-*` |
-| 5 | Basic index (64-bucket hash → page/slot) | `index.por` |
-| 6 | Transaction commit and rollback (buffered pages + stashed index ops) | `db.por` `begin`/`commit`/`rollback` |
-| 7 | Recovery-oriented WAL records (redo committed, drop torn tail) | `wal.por`, `db.por` `recover` |
-| 8 | Data integrity checks (per-page CRC-32, corruption detected) | `page.por` `page_verify`, `db.por` `integrity` |
+| 4c | Exclusive cross-process lock + double-open guard | `DB.open` (`Files.lock` on `path + ".lock"`, spec 12.5/12.14) |
+| 5 | Basic index (64-bucket hash → page/slot) | `DB.idx_put`/`DB.idx_get` |
+| 6 | Transaction commit and rollback (buffered pages + stashed index ops) | `DB.begin`/`DB.commit`/`DB.rollback` |
+| 7 | Recovery-oriented WAL records (redo committed, drop torn tail) | `DB.wal_replay`, `DB.recover` |
+| 8 | Data integrity checks (per-page CRC-32, corruption detected) | `DB.page_verify`, `DB.integrity` |
 
 ## Design
 
@@ -49,10 +53,21 @@ must print `ALL OK`).
   durable. Every crash window is consistent with redo recovery.
 - **Durability**: `Binary.sync` (fflush + fsync) at commit boundaries.
 
+## Files
+
+- `lib/DB.por` — the engine (standard library; format documented
+  below and in spec §12.14).
+- `demo.por` — the 10-step proof (integration-asserted transcript).
+- `persist_write.por` / `persist_read.por` — the two-process
+  persistence proof.
+
 ## Honest limitations
 
-- Single process, single thread: no file locking, no latch/mutex
-  layer, no isolation levels beyond read-your-writes in a tx.
+- Single writer: `DB.open` takes an exclusive OS file lock (2 s
+  timeout) and a second `open` of the same path in one process
+  raises; concurrent writers are rejected, not queued. No
+  latch/mutex layer inside the process, no isolation levels beyond
+  read-your-writes in a tx.
 - No query language, no secondary indexes, no compaction/VACUUM.
 - Non-transactional `put` writes pages directly (no WAL redo path).
 - Index updates inside a transaction are stashed in memory and lost

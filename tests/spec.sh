@@ -653,5 +653,80 @@ let req be Request { method: "POST", path: "/", query: {}, params: {}, headers: 
 let xs as List[Any] be API.body_array(req).
 print(to_text(len(xs)) + " " + to_text(Conversion.expect_int(xs[1]))).'
 
+# --- 12.14 DB -----------------------------------------------------------
+run_ok "12.14 kv round trip + reopen" $'42 0\n0\n0'   'use DB.
+use Files.
+use Conversion.
+use Binary.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-kv").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let db be DB.open(path).
+DB.put(db, "answer", Binary.encode_int(42, 4, false, true)).
+let g be DB.get(db, "answer").
+print(to_text(Conversion.expect_int(Binary.decode_int(Conversion.expect_list(g[1]), 0, 4, false, true))) + " " + to_text(Conversion.expect_int(DB.get(db, "missing")[0]))).
+DB.delete(db, "answer").
+print(to_text(Conversion.expect_int(DB.get(db, "answer")[0]))).
+DB.close(db).
+let db2 be DB.open(path).
+print(to_text(Conversion.expect_int(DB.get(db2, "answer")[0]))).
+DB.close(db2).'
+run_ok "12.14 tx rollback" "true true"   'use DB.
+use Files.
+use Conversion.
+use Binary.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-tx").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let db be DB.open(path).
+DB.begin(db).
+DB.put(db, "k", [1, 2, 3]).
+DB.rollback(db).
+print(to_text(Conversion.expect_int(DB.get(db, "k")[0]) == 0) + " " + to_text(Conversion.expect_int(DB.integrity(db)[0]) >= 1)).
+DB.close(db).'
+run_ok "12.14 corrupt record rejected" "true false"   'use DB.
+use Collections.
+use Files.
+use Conversion.
+use Binary.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-corrupt").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let r be DB.make_record("k", [9]).
+let bad as List[Any] be [].
+let i as Int be 0.
+while i < len(r) do
+  Collections.push(bad, r[i]).
+  set i to i + 1.
+end
+set bad[6] to 255.
+print(to_text(DB.record_ok(r)) + " " + to_text(DB.record_ok(bad))).'
+fault_msg "12.14 double open" "already open"   'use DB.
+use Files.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-double").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let a be DB.open(path).
+let b be DB.open(path).
+DB.close(a).'
+fault_msg "12.14 tx guards" "no open transaction"   'use DB.
+use Files.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-guard").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let db be DB.open(path).
+DB.commit(db).
+DB.close(db).'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

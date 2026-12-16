@@ -1718,6 +1718,972 @@
       "doc": "Conversion module: explicit, checked conversions from dynamic values.\nPOORIA's static types never flow Any into a concrete type implicitly\n(spec 5.3); these functions perform the conversion at runtime and\nraise a catchable fault on a type mismatch (spec 12.7)."
     },
     {
+      "name": "DB",
+      "bundled": "lib/DB.por",
+      "symbols": [
+        {
+          "name": "open_paths",
+          "kind": "variable",
+          "detail": "let open_paths as Map[Any,Any]",
+          "doc": "Paths currently open in THIS process (double-open guard)."
+        },
+        {
+          "name": "u16",
+          "kind": "function",
+          "detail": "function u16(b as List[Any], off as Int) as Int",
+          "params": [
+            {
+              "name": "b",
+              "type": "List[Any]"
+            },
+            {
+              "name": "off",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "u32",
+          "kind": "function",
+          "detail": "function u32(b as List[Any], off as Int) as Int",
+          "params": [
+            {
+              "name": "b",
+              "type": "List[Any]"
+            },
+            {
+              "name": "off",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "set_u16",
+          "kind": "function",
+          "detail": "function set_u16(b as List[Any], off as Int, v as Int) as Void",
+          "params": [
+            {
+              "name": "b",
+              "type": "List[Any]"
+            },
+            {
+              "name": "off",
+              "type": "Int"
+            },
+            {
+              "name": "v",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "set_u32",
+          "kind": "function",
+          "detail": "function set_u32(b as List[Any], off as Int, v as Int) as Void",
+          "params": [
+            {
+              "name": "b",
+              "type": "List[Any]"
+            },
+            {
+              "name": "off",
+              "type": "Int"
+            },
+            {
+              "name": "v",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "zeros",
+          "kind": "function",
+          "detail": "function zeros(n as Int) as List[Any]",
+          "params": [
+            {
+              "name": "n",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "slice",
+          "kind": "function",
+          "detail": "function slice(b as List[Any], at as Int, count as Int) as List[Any]",
+          "params": [
+            {
+              "name": "b",
+              "type": "List[Any]"
+            },
+            {
+              "name": "at",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "append_all",
+          "kind": "function",
+          "detail": "function append_all(dst as List[Any], src as List[Any]) as Void",
+          "params": [
+            {
+              "name": "dst",
+              "type": "List[Any]"
+            },
+            {
+              "name": "src",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "eq_bytes",
+          "kind": "function",
+          "detail": "function eq_bytes(a as List[Any], b as List[Any]) as Bool",
+          "params": [
+            {
+              "name": "a",
+              "type": "List[Any]"
+            },
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "crc",
+          "kind": "function",
+          "detail": "function crc(b as List[Any]) as Int",
+          "params": [
+            {
+              "name": "b",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "bucket_of",
+          "kind": "function",
+          "detail": "function bucket_of(key as Text, buckets as Int) as Int",
+          "doc": "FNV-style string hash folded into bucket count (index use).",
+          "params": [
+            {
+              "name": "key",
+              "type": "Text"
+            },
+            {
+              "name": "buckets",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "PAGE_SIZE",
+          "kind": "variable",
+          "detail": "let PAGE_SIZE as Int"
+        },
+        {
+          "name": "PAGE_USABLE",
+          "kind": "variable",
+          "detail": "let PAGE_USABLE as Int"
+        },
+        {
+          "name": "PAGE_MAGIC",
+          "kind": "variable",
+          "detail": "let PAGE_MAGIC as Int"
+        },
+        {
+          "name": "page_new",
+          "kind": "function",
+          "detail": "function page_new(no as Int) as List[Any]",
+          "params": [
+            {
+              "name": "no",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "page_count",
+          "kind": "function",
+          "detail": "function page_count(p as List[Any]) as Int",
+          "params": [
+            {
+              "name": "p",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "page_free",
+          "kind": "function",
+          "detail": "function page_free(p as List[Any]) as Int",
+          "params": [
+            {
+              "name": "p",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "page_get",
+          "kind": "function",
+          "detail": "function page_get(p as List[Any], i as Int) as List[Any]",
+          "params": [
+            {
+              "name": "p",
+              "type": "List[Any]"
+            },
+            {
+              "name": "i",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "page_add",
+          "kind": "function",
+          "detail": "function page_add(p as List[Any], rec as List[Any]) as Bool",
+          "params": [
+            {
+              "name": "p",
+              "type": "List[Any]"
+            },
+            {
+              "name": "rec",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "page_delete",
+          "kind": "function",
+          "detail": "function page_delete(p as List[Any], i as Int) as Bool",
+          "doc": "Remove slot i by rebuilding the page with the remaining records.",
+          "params": [
+            {
+              "name": "p",
+              "type": "List[Any]"
+            },
+            {
+              "name": "i",
+              "type": "Int"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "page_seal",
+          "kind": "function",
+          "detail": "function page_seal(p as List[Any]) as Void",
+          "doc": "Stamp the CRC so the page is ready for disk.",
+          "params": [
+            {
+              "name": "p",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "page_verify",
+          "kind": "function",
+          "detail": "function page_verify(p as List[Any], want_no as Int) as Bool",
+          "doc": "Integrity: magic, page number sanity, CRC.",
+          "params": [
+            {
+              "name": "p",
+              "type": "List[Any]"
+            },
+            {
+              "name": "want_no",
+              "type": "Int"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "STORE_MAGIC",
+          "kind": "variable",
+          "detail": "let STORE_MAGIC as Int"
+        },
+        {
+          "name": "store_create",
+          "kind": "function",
+          "detail": "function store_create(path as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "store_open",
+          "kind": "function",
+          "detail": "function store_open(path as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "store_page_count",
+          "kind": "function",
+          "detail": "function store_page_count(h as Int) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "store_write_header",
+          "kind": "function",
+          "detail": "function store_write_header(h as Int, count as Int) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "count",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "store_read_page",
+          "kind": "function",
+          "detail": "function store_read_page(h as Int, no as Int) as List[Any]",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "no",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "store_write_page",
+          "kind": "function",
+          "detail": "function store_write_page(h as Int, no as Int, p as List[Any]) as Void",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "no",
+              "type": "Int"
+            },
+            {
+              "name": "p",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "store_alloc",
+          "kind": "function",
+          "detail": "function store_alloc(h as Int) as Int",
+          "doc": "Append a fresh zeroed page and return its number.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "IDX_BUCKETS",
+          "kind": "variable",
+          "detail": "let IDX_BUCKETS as Int"
+        },
+        {
+          "name": "idx_create",
+          "kind": "function",
+          "detail": "function idx_create(path as Text) as Void",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "idx_bucket_page",
+          "kind": "function",
+          "detail": "function idx_bucket_page(key as Text) as Int",
+          "params": [
+            {
+              "name": "key",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "idx_entry",
+          "kind": "function",
+          "detail": "function idx_entry(key as Text, page_no as Int, slot as Int) as List[Any]",
+          "params": [
+            {
+              "name": "key",
+              "type": "Text"
+            },
+            {
+              "name": "page_no",
+              "type": "Int"
+            },
+            {
+              "name": "slot",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "idx_put",
+          "kind": "function",
+          "detail": "function idx_put(path as Text, key as Text, page_no as Int, slot as Int) as Void",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "key",
+              "type": "Text"
+            },
+            {
+              "name": "page_no",
+              "type": "Int"
+            },
+            {
+              "name": "slot",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "idx_get",
+          "kind": "function",
+          "detail": "function idx_get(path as Text, key as Text) as List[Any]",
+          "doc": "Returns [page_no, slot] or [] when the key is absent.",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "key",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "idx_remove",
+          "kind": "function",
+          "detail": "function idx_remove(path as Text, key as Text) as Bool",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "key",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "store_read_idx",
+          "kind": "function",
+          "detail": "function store_read_idx(h as Int, no as Int) as List[Any]",
+          "doc": "Index files reuse the page layout; read a bucket page by number.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "no",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "WAL_BEGIN",
+          "kind": "variable",
+          "detail": "let WAL_BEGIN as Int"
+        },
+        {
+          "name": "WAL_PAGE",
+          "kind": "variable",
+          "detail": "let WAL_PAGE as Int"
+        },
+        {
+          "name": "WAL_COMMIT",
+          "kind": "variable",
+          "detail": "let WAL_COMMIT as Int"
+        },
+        {
+          "name": "WAL_ROLLBACK",
+          "kind": "variable",
+          "detail": "let WAL_ROLLBACK as Int"
+        },
+        {
+          "name": "wal_header_len",
+          "kind": "function",
+          "detail": "function wal_header_len() as Int",
+          "params": [],
+          "ret": "Int"
+        },
+        {
+          "name": "wal_append",
+          "kind": "function",
+          "detail": "function wal_append(h as Int, lsn as Int, typ as Int, page_no as Int, payload as List[Any]) as Int",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "lsn",
+              "type": "Int"
+            },
+            {
+              "name": "typ",
+              "type": "Int"
+            },
+            {
+              "name": "page_no",
+              "type": "Int"
+            },
+            {
+              "name": "payload",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "wal_scan",
+          "kind": "function",
+          "detail": "function wal_scan(h as Int) as List[Any]",
+          "doc": "Scan the log. Returns a list of records:\n  [lsn, type, page_no, payload]  (payload = [] for non-page types)\nStops at the first torn/invalid record; the caller truncates there.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "wal_replay",
+          "kind": "function",
+          "detail": "function wal_replay(h as Int) as List[Any]",
+          "doc": "Replay committed transactions. Returns [page_images, valid_end]\nwhere page_images is a list of [page_no, bytes] from committed txs\n(last writer wins), and valid_end is the offset to truncate at.",
+          "params": [
+            {
+              "name": "h",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "Dirty",
+          "kind": "record",
+          "detail": "type Dirty",
+          "fields": [
+            {
+              "name": "no",
+              "type": "Int"
+            },
+            {
+              "name": "bytes",
+              "type": "List[Any]"
+            }
+          ]
+        },
+        {
+          "name": "last_recovery",
+          "kind": "variable",
+          "detail": "let last_recovery as Int"
+        },
+        {
+          "name": "Db",
+          "kind": "record",
+          "detail": "type Db",
+          "fields": [
+            {
+              "name": "h",
+              "type": "Int"
+            },
+            {
+              "name": "wh",
+              "type": "Int"
+            },
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "idx_path",
+              "type": "Text"
+            },
+            {
+              "name": "wal_path",
+              "type": "Text"
+            },
+            {
+              "name": "dirty",
+              "type": "List[Dirty]"
+            },
+            {
+              "name": "idx_ops",
+              "type": "List[Any]"
+            },
+            {
+              "name": "tx_open",
+              "type": "Bool"
+            }
+          ]
+        },
+        {
+          "name": "db_wal_path",
+          "kind": "function",
+          "detail": "function db_wal_path(path as Text) as Text",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "db_idx_path",
+          "kind": "function",
+          "detail": "function db_idx_path(path as Text) as Text",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "open",
+          "kind": "function",
+          "detail": "function open(path as Text) as Db",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Db"
+        },
+        {
+          "name": "close",
+          "kind": "function",
+          "detail": "function close(db as Db) as Void",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "get_page",
+          "kind": "function",
+          "detail": "function get_page(db as Db, no as Int) as List[Any]",
+          "doc": "Overlay-aware page read: dirty (uncommitted) images win.",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            },
+            {
+              "name": "no",
+              "type": "Int"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "put_page",
+          "kind": "function",
+          "detail": "function put_page(db as Db, no as Int, p as List[Any]) as Void",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            },
+            {
+              "name": "no",
+              "type": "Int"
+            },
+            {
+              "name": "p",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "idx_touch",
+          "kind": "function",
+          "detail": "function idx_touch(db as Db, kind as Int, key as Text, no as Int, slot as Int) as Void",
+          "doc": "Index updates follow the transaction: stashed while a tx is open,\napplied after the pages are durable (commit) or discarded (rollback).",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            },
+            {
+              "name": "kind",
+              "type": "Int"
+            },
+            {
+              "name": "key",
+              "type": "Text"
+            },
+            {
+              "name": "no",
+              "type": "Int"
+            },
+            {
+              "name": "slot",
+              "type": "Int"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "idx_apply",
+          "kind": "function",
+          "detail": "function idx_apply(db as Db) as Void",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "begin",
+          "kind": "function",
+          "detail": "function begin(db as Db) as Void",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "commit",
+          "kind": "function",
+          "detail": "function commit(db as Db) as Void",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "rollback",
+          "kind": "function",
+          "detail": "function rollback(db as Db) as Void",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "RECORD_VERSION",
+          "kind": "variable",
+          "detail": "let RECORD_VERSION as Int",
+          "doc": "Record format v1 (documented in README):\n  [0]      version u8 (currently 1)\n  [1..2]   key length u16\n  [3..4]   value length u16\n  [5..]    key bytes, value bytes\n  [last 4] CRC-32 of every preceding byte"
+        },
+        {
+          "name": "make_record",
+          "kind": "function",
+          "detail": "function make_record(key as Text, val as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "key",
+              "type": "Text"
+            },
+            {
+              "name": "val",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "record_ok",
+          "kind": "function",
+          "detail": "function record_ok(r as List[Any]) as Bool",
+          "doc": "Structural + version + CRC validation. Unknown versions and any\nmalformation return false - never a partial/trusted read.",
+          "params": [
+            {
+              "name": "r",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "record_value",
+          "kind": "function",
+          "detail": "function record_value(r as List[Any]) as List[Any]",
+          "params": [
+            {
+              "name": "r",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "put",
+          "kind": "function",
+          "detail": "function put(db as Db, key as Text, val as List[Any]) as Bool",
+          "doc": "Store a record: replace in place, else first-fit page, else alloc.",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            },
+            {
+              "name": "key",
+              "type": "Text"
+            },
+            {
+              "name": "val",
+              "type": "List[Any]"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "get",
+          "kind": "function",
+          "detail": "function get(db as Db, key as Text) as List[Any]",
+          "doc": "[1, value] when present, [0, []] when absent, [-1, []] on corrupt.",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            },
+            {
+              "name": "key",
+              "type": "Text"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "delete",
+          "kind": "function",
+          "detail": "function delete(db as Db, key as Text) as Bool",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            },
+            {
+              "name": "key",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "recover",
+          "kind": "function",
+          "detail": "function recover(db as Db) as Int",
+          "doc": "Apply any committed-but-unapplied WAL images, then truncate the log.\nReturns the number of page images replayed.",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "integrity",
+          "kind": "function",
+          "detail": "function integrity(db as Db) as List[Any]",
+          "doc": "Verify header + every page CRC. Returns [ok_pages, bad_pages].",
+          "params": [
+            {
+              "name": "db",
+              "type": "Db"
+            }
+          ],
+          "ret": "List[Any]"
+        }
+      ],
+      "doc": "DB module: key-value database on a page store - persistent hash\nindex, write-ahead log, transactions (begin/commit/rollback),\ncrash recovery and integrity verification (spec 12.14).\n\nFile format (see examples/database-readiness/README.md):\n  pages 4096 B, magic PODB, slot dir 12+4i, records grow down from\n  4092, page CRC over [0..4091] at [4092..4095]; records are\n  [version u8=1][klen u16][vlen u16][key][value][crc32]; WAL\n  [lsn 4][type 1][page_no 4][plen 2][payload][crc4].\n\nProcess safety: open() takes an exclusive Files.lock on\npath+\".lock\" (2 s timeout) and refuses a second open of the same\npath in this process; close() releases both. Single writer per\ndatabase; concurrent writers are rejected, not queued.\nDurability: commit order is WAL durable -> index -> pages durable.\nNot a production DBMS: no queries, no replication, no fairness\nguarantee on lock waits."
+    },
+    {
       "name": "Encoding",
       "bundled": "lib/Encoding.por",
       "symbols": [
@@ -2086,6 +3052,35 @@
           "ret": "Void"
         },
         {
+          "name": "fs_lock",
+          "kind": "native",
+          "detail": "native fs_lock(path as Text, timeout_ms as Int) as Bool",
+          "doc": "Advisory exclusive file locks (spec 12.5). lock() creates the file\nif needed, retries up to timeout_ms (0 = one try) and returns true\nwhen the lock is held (re-locking the same path in this process is\na no-op that also returns true). unlock() releases it; lock files\nare never deleted. Cross-process exclusive; see spec for the\nPOSIX/Windows semantics and the \"do not touch lock files\" caveat.",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "timeout_ms",
+              "type": "Int"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "fs_unlock",
+          "kind": "native",
+          "detail": "native fs_unlock(path as Text) as Bool",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
           "name": "read",
           "kind": "function",
           "detail": "function read(path as Text) as Text",
@@ -2397,6 +3392,34 @@
             }
           ],
           "ret": "Text"
+        },
+        {
+          "name": "lock",
+          "kind": "function",
+          "detail": "function lock(path as Text, timeout_ms as Int) as Bool",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "timeout_ms",
+              "type": "Int"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "unlock",
+          "kind": "function",
+          "detail": "function unlock(path as Text) as Bool",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
         }
       ],
       "doc": "Filesystem module: reading, writing and inspecting files.\nAll paths are Text; directories are plain paths (no path objects yet)."

@@ -2,8 +2,8 @@
 # records (direct + transactional), close cleanly. A SEPARATE process
 # (persist_read.por) reopens and validates them - see integration.sh
 # db-persist-write / db-persist-read.
-use "db".
 use Binary.
+use DB.
 use Conversion.
 use Files.
 
@@ -20,11 +20,11 @@ if Files.exists(path + ".idx") then
   Files.remove(path + ".idx").
 end
 
-let d be db.open_db(path).
-db.put(d, "alpha", Binary.str_bytes("first record")).
-db.put(d, "beta", Binary.str_bytes("second record")).
-db.begin(d).
-db.put(d, "gamma", Binary.str_bytes("tx record")).
-db.commit(d).
-db.close_db(d).
+let d be DB.open(path).
+DB.put(d, "alpha", Binary.str_bytes("first record")).
+DB.put(d, "beta", Binary.str_bytes("second record")).
+DB.begin(d).
+DB.put(d, "gamma", Binary.str_bytes("tx record")).
+DB.commit(d).
+DB.close(d).
 print("wrote 3 records").
