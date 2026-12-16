@@ -47,6 +47,8 @@ typedef struct {
   int failed;            /* error count at entry */
   int expr_depth;        /* sema_expr recursion guard (long + chains) */
   int depth_reported;    /* report the nesting-limit error only once */
+  char **tnames;         /* active generic type-parameter names */
+  int n_tnames, cap_tnames;
 } Sema;
 
 static void sema_block(Sema *s, Node *blk);
@@ -68,6 +70,29 @@ static void serr(Sema *s, Node *n, const char *fmt, ...) {
 }
 
 static Arena *A(Sema *s) { return s->env->a; }
+
+/* ---- generic type parameters (spec 5.9) ----------------------------- */
+static int tparam_index(Sema *s, const char *name) {
+  if (!name) return -1;
+  for (int i = s->n_tnames - 1; i >= 0; i--)
+    if (strcmp(s->tnames[i], name) == 0) return i;
+  return -1;
+}
+
+static int tpush(Sema *s, char **names, int n) {
+  int mark = s->n_tnames;
+  for (int i = 0; i < n; i++) {
+    if (s->n_tnames == s->cap_tnames) {
+      s->cap_tnames = s->cap_tnames ? s->cap_tnames * 2 : 8;
+      s->tnames = por_realloc(s->tnames,
+                              sizeof(char *) * (size_t)s->cap_tnames);
+    }
+    s->tnames[s->n_tnames++] = names[i];
+  }
+  return mark;
+}
+
+static void tpop(Sema *s, int mark) { s->n_tnames = mark; }
 
 /* ================= scopes ============================================= */
 
@@ -186,6 +211,8 @@ static FuncSig *prelude_sig(Sema *s, int idx) {
 /* ================= type resolution ==================================== */
 
 static Type *resolve_type(Sema *s, Type *t);
+static Type *bind_record(Sema *s, RecordDef *rec, Type **raw, int nraw,
+                         Node *where);
 
 static RecordDef *find_record(Sema *s, const char *name, ModuleInfo **out_mod) {
   /* current module first */
@@ -211,19 +238,55 @@ ambiguous:
   return found;
 }
 
+/* Resolve a record type reference, checking type-argument arity against
+ * the declaration (spec 5.9). Plain (non-generic) references with no
+ * arguments are the common path and stay allocation-free. */
+static Type *bind_record(Sema *s, RecordDef *rec, Type **raw, int nraw,
+                         Node *where) {
+  Arena *a = A(s);
+  if (rec->n_tparams == 0 && nraw == 0) return type_record(a, rec);
+  if (rec->n_tparams != nraw) {
+    serr(s, where, "type '%s' expects %d type argument%s but got %d",
+         rec->name, rec->n_tparams, rec->n_tparams == 1 ? "" : "s", nraw);
+    return type_poison(a);
+  }
+  Type **args = arena_alloc(a, sizeof(Type *) * (size_t)(nraw ? nraw : 1));
+  for (int i = 0; i < nraw; i++) args[i] = resolve_type(s, raw[i]);
+  return type_record_targs(a, rec, args, nraw);
+}
+
 static Type *resolve_type(Sema *s, Type *t) {
   if (!t) return type_any(A(s));
   switch (t->kind) {
     case TY_INT: case TY_NUM: case TY_BOOL: case TY_TEXT: case TY_VOID:
     case TY_NIL: case TY_ANY: case TY_FUNC: case TY_ERROR: case TY_POISON:
+    case TY_PARAM: /* already resolved (idempotent) */
       return t;
     case TY_LIST: return type_list(A(s), resolve_type(s, t->arg0));
     case TY_MAP: return type_map(A(s), resolve_type(s, t->arg0), resolve_type(s, t->arg1));
     case TY_RECORD: case TY_MODULE:
       return t;
     case TY_NAMED: {
+      /* a type parameter of the enclosing generic declaration shadows
+       * everything else (spec 5.9) */
+      if (!strchr(t->name, '.') && tparam_index(s, t->name) >= 0) {
+        if (t->ntargs > 0) {
+          Node fake = {0};
+          serr(s, &fake, "type parameter '%s' takes no type arguments",
+               t->name);
+          return type_poison(A(s));
+        }
+        return type_param(A(s), t->name);
+      }
       Type *prim = named_type_str(A(s), t->name);
-      if (prim) return prim;
+      if (prim) {
+        if (t->ntargs > 0) {
+          Node fake = {0};
+          serr(s, &fake, "type '%s' takes no type arguments", t->name);
+          return type_poison(A(s));
+        }
+        return prim;
+      }
       /* qualified name: module.Type */
       const char *dot = strchr(t->name, '.');
       if (dot) {
@@ -242,7 +305,8 @@ static Type *resolve_type(Sema *s, Type *t) {
         }
         for (int i = 0; i < mb->mod->n_syms; i++)
           if (mb->mod->syms[i].kind == SYM_TYPE && strcmp(mb->mod->syms[i].name, tyname) == 0)
-            return type_record(A(s), mb->mod->syms[i].rec);
+            return bind_record(s, mb->mod->syms[i].rec, t->targs, t->ntargs,
+                               NULL);
         Node fake = {0};
         serr(s, &fake, "module '%s' has no type '%s'", modname, tyname);
         return type_poison(A(s));
@@ -254,7 +318,7 @@ static Type *resolve_type(Sema *s, Type *t) {
         serr(s, &fake, "unknown type '%s'", t->name);
         return type_poison(A(s));
       }
-      return type_record(A(s), rec);
+      return bind_record(s, rec, t->targs, t->ntargs, NULL);
     }
   }
   return type_any(A(s));
@@ -268,7 +332,7 @@ static int type_hashable(Type *t) {
   if (!t) return 1;
   switch (t->kind) {
     case TY_TEXT: case TY_INT: case TY_BOOL: case TY_NIL:
-    case TY_ANY: case TY_POISON:
+    case TY_ANY: case TY_POISON: case TY_PARAM:
       return 1;
     default: return 0;
   }
@@ -443,7 +507,104 @@ static int adapt_lit(Sema *s, Node *expr, Type *want) {
   return adapt_list_lit(s, expr, want) || adapt_map_lit(s, expr, want);
 }
 
-static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
+/* ---- generic inference (spec 5.9) ----------------------------------- */
+
+/* Substitute type variables in a resolved type (recursion through
+ * List/Map/record type arguments). Returns the input unchanged when
+ * nothing matches so shared structure is preserved. */
+static Type *subst_type(Arena *a, Type *t, char **names, Type **vals, int n) {
+  if (!t || n <= 0) return t;
+  switch (t->kind) {
+    case TY_PARAM: {
+      for (int i = 0; i < n; i++)
+        if (t->name && names[i] && strcmp(t->name, names[i]) == 0)
+          return vals[i];
+      return t;
+    }
+    case TY_LIST: {
+      Type *e = subst_type(a, t->arg0, names, vals, n);
+      return e == t->arg0 ? t : type_list(a, e);
+    }
+    case TY_MAP: {
+      Type *k = subst_type(a, t->arg0, names, vals, n);
+      Type *v = subst_type(a, t->arg1, names, vals, n);
+      return (k == t->arg0 && v == t->arg1) ? t : type_map(a, k, v);
+    }
+    case TY_RECORD: {
+      if (t->ntargs <= 0) return t;
+      Type **args = arena_alloc(a, sizeof(Type *) * (size_t)t->ntargs);
+      int changed = 0;
+      for (int i = 0; i < t->ntargs; i++) {
+        args[i] = subst_type(a, t->targs[i], names, vals, n);
+        if (args[i] != t->targs[i]) changed = 1;
+      }
+      return changed ? type_record_targs(a, t->rec, args, t->ntargs) : t;
+    }
+    default: return t;
+  }
+}
+
+/* Walk a parameter pattern against the actual argument type, binding
+ * every type variable it mentions. Conflicting bindings are reported. */
+static void unify_targs(Sema *s, Type *pat, Type *act, char **names, int nn,
+                        char **gn, Type **gv, int *ng, Node *where) {
+  if (!pat || !act) return;
+  if (pat->kind == TY_PARAM) {
+    for (int i = 0; i < nn; i++) {
+      if (!names[i] || !pat->name || strcmp(names[i], pat->name) != 0)
+        continue;
+      for (int j = 0; j < *ng; j++) {
+        if (strcmp(gn[j], names[i]) != 0) continue;
+        if (!type_eq(gv[j], act) &&
+            gv[j]->kind != TY_POISON && act->kind != TY_POISON) {
+          serr(s, where, "type parameter '%s' inferred as both %s and %s",
+               names[i], type_to_string(A(s), gv[j]),
+               type_to_string(A(s), act));
+        }
+        return;
+      }
+      if (*ng < 16) { gn[*ng] = names[i]; gv[*ng] = act; (*ng)++; }
+      return;
+    }
+    return;
+  }
+  if (pat->kind == TY_LIST && act->kind == TY_LIST) {
+    unify_targs(s, pat->arg0, act->arg0, names, nn, gn, gv, ng, where);
+    return;
+  }
+  if (pat->kind == TY_MAP && act->kind == TY_MAP) {
+    unify_targs(s, pat->arg0, act->arg0, names, nn, gn, gv, ng, where);
+    unify_targs(s, pat->arg1, act->arg1, names, nn, gn, gv, ng, where);
+    return;
+  }
+  if (pat->kind == TY_RECORD && act->kind == TY_RECORD &&
+      pat->rec == act->rec && pat->ntargs == act->ntargs) {
+    for (int i = 0; i < pat->ntargs; i++)
+      unify_targs(s, pat->targs[i], act->targs[i], names, nn, gn, gv, ng,
+                  where);
+  }
+}
+
+/* Does `t` still mention any of `names`? */
+static int mentions_params(Type *t, char **names, int nn) {
+  if (!t || nn <= 0) return 0;
+  switch (t->kind) {
+    case TY_PARAM:
+      for (int i = 0; i < nn; i++)
+        if (t->name && names[i] && strcmp(t->name, names[i]) == 0) return 1;
+      return 0;
+    case TY_LIST: return mentions_params(t->arg0, names, nn);
+    case TY_MAP: return mentions_params(t->arg0, names, nn) ||
+                        mentions_params(t->arg1, names, nn);
+    case TY_RECORD:
+      for (int i = 0; i < t->ntargs; i++)
+        if (mentions_params(t->targs[i], names, nn)) return 1;
+      return 0;
+    default: return 0;
+  }
+}
+
+static int sig_check_call(Sema *s, Node *call, FuncSig *sig, Type **ret_out) {
   if (call->n_items != sig->nparams) {
     serr(s, call, "function '%s' expects %d argument%s but got %d",
          sig->name ? sig->name : "function", sig->nparams,
@@ -455,6 +616,36 @@ static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
   if (n == 0) at[0] = NULL;
   for (int i = 0; i < n; i++) at[i] = sema_expr(s, call->items[i]);
   const char *nm = sig->name ? sig->name : "function";
+  /* Generic inference: bind the signature's type parameters from the
+   * argument types, then check against substituted parameter types and
+   * derive the call's return type (spec 5.9). */
+  Arena *ia = A(s);
+  char **gn = arena_alloc(ia, sizeof(char *) * 16);
+  Type **gv = arena_alloc(ia, sizeof(Type *) * 16);
+  int ng = 0;
+  int generic = sig->n_tparams > 0 && sig->tparams != NULL;
+  Type *ret = sig->ret;
+  if (generic) {
+    for (int i = 0; i < n; i++)
+      unify_targs(s, sig->ptypes[i], at[i], sig->tparams, sig->n_tparams,
+                  gn, gv, &ng, call->items[i]);
+    ret = subst_type(ia, sig->ret, gn, gv, ng);
+    if (mentions_params(ret, sig->tparams, sig->n_tparams)) {
+      /* report the first unbound parameter by name */
+      for (int i = 0; i < sig->n_tparams; i++) {
+        int bound = 0;
+        for (int j = 0; j < ng; j++)
+          if (strcmp(gn[j], sig->tparams[i]) == 0) { bound = 1; break; }
+        if (!bound) {
+          serr(s, call, "cannot infer type parameter '%s' for call to '%s'",
+               sig->tparams[i], nm);
+          break;
+        }
+      }
+      ret = type_poison(ia);
+    }
+  }
+  if (ret_out) *ret_out = ret;
   /* Element-writing stdlib functions (spec 12.3): the value argument is
    * checked against the caller's list element type. Without generics
    * this is the only place where arg0's element type and the value's
@@ -472,7 +663,8 @@ static int sig_check_call(Sema *s, Node *call, FuncSig *sig) {
     elem = at[0]->arg0;
   int ok = 1;
   for (int i = 0; i < n; i++) {
-    Type *want = sig->ptypes[i];
+    Type *want = generic ? subst_type(ia, sig->ptypes[i], gn, gv, ng)
+                         : sig->ptypes[i];
     /* An untyped parameter (List[Any] / Map[Any, Any]) accepts any list
      * or map: an untyped view of the caller's collection (5.3). */
     int view = at[i] && want &&
@@ -592,8 +784,9 @@ static Type *sema_call(Sema *s, Node *e) {
   }
   FuncSig *sig = e->a->sig; /* annotated on ident/member when known */
   if (sig) {
-    sig_check_call(s, e, sig);
-    return sig->ret ? sig->ret : type_void(a);
+    Type *ret = NULL;
+    sig_check_call(s, e, sig, &ret);
+    return ret ? ret : type_void(a);
   }
   /* dynamic call through a Func-typed value: arity checked at runtime */
   for (int i = 0; i < e->n_items; i++) sema_expr(s, e->items[i]);
@@ -637,6 +830,15 @@ static Type *sema_index(Sema *s, Node *e) {
   }
 }
 
+/* Field type as seen through a (possibly generic) object type: substitute
+ * the use-site type arguments into the declaration's field type. */
+static Type *field_type_at(Sema *s, Type *ot, RecordDef *rec, int i) {
+  Type *ft = rec->field_types ? rec->field_types[i] : type_any(A(s));
+  if (ot && rec->n_tparams > 0 && ot->ntargs > 0)
+    return subst_type(A(s), ft, rec->tparams, ot->targs, ot->ntargs);
+  return ft;
+}
+
 static Type *sema_member(Sema *s, Node *e) {
   Type *ot = sema_expr(s, e->a);
   Arena *a = A(s);
@@ -663,7 +865,7 @@ static Type *sema_member(Sema *s, Node *e) {
     RecordDef *rec = ot->rec;
     for (int i = 0; i < rec->nfields; i++)
       if (strcmp(rec->field_names[i], e->name) == 0)
-        return rec->field_types ? rec->field_types[i] : type_any(a);
+        return field_type_at(s, ot, rec, i);
     serr(s, e, "type '%s' has no field '%s'", rec->name, e->name);
     return type_poison(a);
   }
@@ -791,11 +993,15 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
       e->rec = rec;
       e->ord = arena_alloc(a, sizeof(int) * (size_t)(e->n_items > 0 ? e->n_items : 1));
       char *seen = arena_alloc(a, (size_t)rec->nfields);
+      int *fj = arena_alloc(a, sizeof(int) * (size_t)(e->n_items > 0 ? e->n_items : 1));
+      Type **ff = arena_alloc(a, sizeof(Type *) * (size_t)(e->n_items > 0 ? e->n_items : 1));
       int ok = 1;
+      /* pass 1: names, duplicates, value types */
       for (int i = 0; i < e->n_items; i++) {
         int j = -1;
         for (int k = 0; k < rec->nfields; k++)
           if (strcmp(rec->field_names[k], e->names[i]) == 0) { j = k; break; }
+        fj[i] = j;
         if (j < 0) {
           serr(s, e, "type '%s' has no field '%s'", rec->name, e->names[i]);
           ok = 0;
@@ -806,16 +1012,47 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
           seen[j] = 1;
           e->ord[i] = j;
         }
-        Type *ft = sema_expr(s, e->items[i]);
-        if (j >= 0 && rec->field_types &&
-            !adapt_lit(s, e->items[i], rec->field_types[j])) {
-          e->items[i] = widen_num(s, e->items[i], ft, rec->field_types[j]);
+        ff[i] = sema_expr(s, e->items[i]);
+      }
+      /* pass 2: generic inference — bind the record's type parameters
+       * from the provided field value types (spec 5.9). The binding
+       * arrays live in the arena: sema_expr_inner recurses thousands of
+       * levels deep on operator chains and must not grow its frame. */
+      char **gn = arena_alloc(a, sizeof(char *) * 16);
+      Type **gv = arena_alloc(a, sizeof(Type *) * 16);
+      int ng = 0;
+      int generic = rec->n_tparams > 0;
+      if (generic) {
+        for (int i = 0; i < e->n_items; i++)
+          if (fj[i] >= 0)
+            unify_targs(s, rec->field_types[fj[i]], ff[i], rec->tparams,
+                        rec->n_tparams, gn, gv, &ng, e->items[i]);
+        for (int i = 0; i < rec->n_tparams && ok; i++) {
+          int bound = 0;
+          for (int j = 0; j < ng; j++)
+            if (strcmp(gn[j], rec->tparams[i]) == 0) { bound = 1; break; }
+          if (!bound) {
+            serr(s, e, "cannot infer type parameter '%s' in %s literal",
+                 rec->tparams[i], rec->name);
+            ok = 0;
+          }
+        }
+      }
+      /* pass 3: assignability against (substituted) field types */
+      for (int i = 0; i < e->n_items && ok; i++) {
+        int j = fj[i];
+        if (j < 0 || !rec->field_types) continue;
+        Type *want = generic ? subst_type(a, rec->field_types[j], gn, gv, ng)
+                             : rec->field_types[j];
+        Type *ft = ff[i];
+        if (!adapt_lit(s, e->items[i], want)) {
+          e->items[i] = widen_num(s, e->items[i], ft, want);
           ft = e->items[i]->type ? e->items[i]->type : ft;
-          if (!type_assignable(rec->field_types[j], ft)) {
-            char *want = type_to_string(a, rec->field_types[j]);
-            char *got = type_to_string(a, ft);
+          if (!type_assignable(want, ft)) {
+            char *ws = type_to_string(a, want);
+            char *gs = type_to_string(a, ft);
             serr(s, e->items[i], "field '%s': expected %s, got %s",
-                 e->names[i], want, got);
+                 e->names[i], ws, gs);
             ok = 0;
           }
         }
@@ -826,7 +1063,7 @@ static Type *sema_expr_inner(Sema *s, Node *e) {
           ok = 0;
         }
       if (!ok) { t = type_poison(a); break; }
-      t = type_record(a, rec);
+      t = generic ? type_record_targs(a, rec, gv, ng) : type_record(a, rec);
       break;
     }
     case N_FUNCEXPR:
@@ -852,6 +1089,7 @@ static void resolve_function_signature(Sema *s, Node *n) {
   FuncInfo *fi = n->fi;
   fi->nparams = n->n_items;
   fi->arity = n->n_items;
+  int tmark = tpush(s, n->tparams, n->n_tparams);
   Type **ptypes = arena_alloc(a, sizeof(Type *) * (size_t)(n->n_items ? n->n_items : 1));
   for (int i = 0; i < n->n_items; i++) {
     ptypes[i] = resolve_type_at(s, n->items[i]->type, n);
@@ -859,6 +1097,7 @@ static void resolve_function_signature(Sema *s, Node *n) {
   }
   Type *ret = n->ret ? resolve_type_at(s, n->ret, n) : type_void(a);
   n->ret = ret;
+  tpop(s, tmark);
   fi->param_captured = arena_alloc(a, (size_t)(n->n_items ? n->n_items : 1));
 
   FuncSig *sig = arena_alloc(a, sizeof(FuncSig));
@@ -866,6 +1105,8 @@ static void resolve_function_signature(Sema *s, Node *n) {
   sig->ptypes = ptypes;
   sig->nparams = n->n_items;
   sig->ret = ret;
+  sig->tparams = n->n_tparams > 0 ? n->tparams : NULL;
+  sig->n_tparams = n->n_tparams;
   n->sig = sig;
 }
 
@@ -931,10 +1172,12 @@ void sema_function(Sema *s, Node *n) {
     p->res = RES_LOCAL;
   }
   Node *body = n->kind == N_FUNCDECL || n->kind == N_FUNCEXPR ? n->a : NULL;
+  int tmark = tpush(s, n->tparams, n->n_tparams);
   if (body) sema_block(s, body);
   if (n->ret->kind != TY_VOID && body && !always_returns(body))
     serr(s, n, "function '%s' may finish without returning a %s value",
          n->name ? n->name : "function", type_to_string(a, n->ret));
+  tpop(s, tmark);
   n->fi->n_slots = fc_top(s)->next_slot;
   pop_scope(s);
   s->n_fstack--;
@@ -1076,8 +1319,9 @@ static void sema_set(Sema *s, Node *n) {
         for (int i = 0; i < rec->nfields; i++)
           if (strcmp(rec->field_names[i], lv->name) == 0) {
             if (rec->field_types) {
-              check_assign_type(s, n, rec->field_types[i], vt, n->b);
-              n->b = widen_num(s, n->b, vt, rec->field_types[i]);
+              Type *want = field_type_at(s, ot, rec, i);
+              check_assign_type(s, n, want, vt, n->b);
+              n->b = widen_num(s, n->b, vt, want);
             }
             return;
           }
@@ -1267,6 +1511,11 @@ static void sema_stmt(Sema *s, Node *n) {
       RecordDef *rec = arena_alloc(a, sizeof(RecordDef));
       rec->name = arena_strdup(a, n->name);
       rec->nfields = n->n_items;
+      rec->n_tparams = n->n_tparams;
+      if (n->n_tparams > 0) {
+        rec->tparams = arena_alloc(a, sizeof(char *) * (size_t)n->n_tparams);
+        for (int i = 0; i < n->n_tparams; i++) rec->tparams[i] = n->tparams[i];
+      }
       rec->field_names = arena_alloc(a, sizeof(char *) * (size_t)(n->n_items ? n->n_items : 1));
       rec->field_len = arena_alloc(a, sizeof(int) * (size_t)(n->n_items ? n->n_items : 1));
       rec->field_types = arena_alloc(a, sizeof(Type *) * (size_t)(n->n_items ? n->n_items : 1));
@@ -1286,12 +1535,15 @@ static void sema_stmt(Sema *s, Node *n) {
       b->rec = rec;
       b->is_global = 1;
       b->slot = -1;
-      /* resolve field types now that the name is registered */
+      /* resolve field types now that the name is registered; generic
+       * parameters are in scope so `T` resolves to TY_PARAM */
+      int tmark = tpush(s, n->tparams, n->n_tparams);
       for (int i = 0; i < n->n_items; i++) {
         Type *ft = resolve_type_at(s, n->items[i]->type, n);
         n->items[i]->type = ft;
         rec->field_types[i] = ft;
       }
+      tpop(s, tmark);
       break;
     }
     case N_NATIVEDECL: {
@@ -1350,13 +1602,19 @@ static void sema_block(Sema *s, Node *blk) {
  * a later `use`) defer to the normal in-order pass — identical behavior
  * to before the hoist. */
 
-static int type_ready(Sema *s, Type *t) {
+static int type_ready(Sema *s, Type *t, Node *decl) {
   if (!t) return 1;
   switch (t->kind) {
-    case TY_LIST: return type_ready(s, t->arg0);
-    case TY_MAP: return type_ready(s, t->arg0) && type_ready(s, t->arg1);
+    case TY_LIST: return type_ready(s, t->arg0, decl);
+    case TY_MAP: return type_ready(s, t->arg0, decl) &&
+                         type_ready(s, t->arg1, decl);
     case TY_NAMED: {
       if (named_type_str(A(s), t->name)) return 1;
+      /* type parameters of the declaring node are not records yet */
+      if (decl && !strchr(t->name, '.')) {
+        for (int i = 0; i < decl->n_tparams; i++)
+          if (strcmp(decl->tparams[i], t->name) == 0) return 1;
+      }
       const char *dot = strchr(t->name, '.');
       if (dot) {
         char modname[128];
@@ -1380,8 +1638,8 @@ static int type_ready(Sema *s, Type *t) {
 
 static int sig_types_ready(Sema *s, Node *n) {
   for (int i = 0; i < n->n_items; i++)
-    if (!type_ready(s, n->items[i]->type)) return 0;
-  return type_ready(s, n->ret);
+    if (!type_ready(s, n->items[i]->type, n)) return 0;
+  return type_ready(s, n->ret, n);
 }
 
 static void hoist_top_decls(Sema *s, Node *program) {
@@ -1391,7 +1649,7 @@ static void hoist_top_decls(Sema *s, Node *program) {
       if (n->rec || s->n_scopes != 1) continue;
       int ready = 1;
       for (int j = 0; j < n->n_items; j++)
-        if (!type_ready(s, n->items[j]->type)) { ready = 0; break; }
+        if (!type_ready(s, n->items[j]->type, n)) { ready = 0; break; }
       if (!ready) continue; /* defer: `use` or types arrive later */
       sema_stmt(s, n);
       if (!n->rec) {
@@ -1460,6 +1718,7 @@ static void hoist_top_decls(Sema *s, Node *program) {
   pop_scope(&s);
   free(s.scopes);
   free(s.fstack);
+  free(s.tnames);
   vec_free(&s.used_mods);
   return env->errs->len == s.failed;
 }

@@ -52,6 +52,21 @@ Type *type_named(Arena *a, const char *name) {
   t->name = arena_strdup(a, name);
   return t;
 }
+Type *type_param(Arena *a, const char *name) {
+  Type *t = arena_alloc(a, sizeof(Type));
+  t->kind = TY_PARAM;
+  t->name = arena_strdup(a, name);
+  return t;
+}
+Type *type_record_targs(Arena *a, RecordDef *rec, Type **targs, int n) {
+  Type *t = type_record(a, rec);
+  if (n > 0 && targs) {
+    t->targs = arena_alloc(a, sizeof(Type *) * (size_t)n);
+    for (int i = 0; i < n; i++) t->targs[i] = targs[i];
+    t->ntargs = n;
+  }
+  return t;
+}
 
 int type_eq(Type *x, Type *y) {
   if (x == y) return 1;
@@ -61,9 +76,17 @@ int type_eq(Type *x, Type *y) {
   switch (x->kind) {
     case TY_LIST: return type_eq(x->arg0, y->arg0);
     case TY_MAP:  return type_eq(x->arg0, y->arg0) && type_eq(x->arg1, y->arg1);
-    case TY_RECORD: return x->rec == y->rec;
+    case TY_RECORD: {
+      if (x->rec != y->rec) return 0;
+      if (x->ntargs != y->ntargs) return 0;
+      for (int i = 0; i < x->ntargs; i++)
+        if (!type_eq(x->targs[i], y->targs[i])) return 0;
+      return 1;
+    }
     case TY_MODULE: return x->mi == y->mi;
     case TY_NAMED: return strcmp(x->name, y->name) == 0;
+    case TY_PARAM:
+      return x->name && y->name && strcmp(x->name, y->name) == 0;
     default: return 1; /* primitives */
   }
 }
@@ -139,9 +162,25 @@ char *type_to_string(Arena *a, Type *t) {
       buf_free(&b);
       return s;
     }
-    case TY_RECORD: return t->name ? t->name : "record";
+    case TY_RECORD: case TY_NAMED: {
+      if (t->ntargs > 0 && t->name) {
+        Buf b; buf_init(&b);
+        buf_printf(&b, "%s[", t->name);
+        for (int i = 0; i < t->ntargs; i++) {
+          if (i) buf_puts(&b, ", ");
+          char *inner = type_to_string(a, t->targs[i]);
+          buf_puts(&b, inner ? inner : "?");
+        }
+        buf_putc(&b, ']');
+        char *out = arena_strdup(a, b.data ? b.data : "?");
+        buf_free(&b);
+        return out;
+      }
+      if (t->kind == TY_RECORD) return t->name ? t->name : "record";
+      return t->name;
+    }
     case TY_MODULE: return t->name ? t->name : "module";
-    case TY_NAMED: return t->name;
+    case TY_PARAM: return t->name ? t->name : "T";
     case TY_POISON: return "<error>";
   }
   return "?";

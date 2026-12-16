@@ -396,5 +396,43 @@ fault_msg "12.7 expect_text fault" "expected Text, got Int" \
 let a as Any be 7.
 print(to_text(Conversion.expect_text(a))).'
 
+# --- 5.9 generic declarations ------------------------------------------
+run_ok "5.9 generic function inference" "$(printf '42\nhi')"   'function id[T](x as T) as T
+  return x.
+end
+print(to_text(id(42))).
+print(id("hi")).'
+run_ok "5.9 generic record inference and members" "$(printf '5\n1\nx')"   'type Box[T] { v as T }
+type Pair[A, B] { left as A, right as B }
+let b be Box { v: 5 }.
+let p be Pair { left: 1, right: "x" }.
+print(to_text(b.v)).
+print(to_text(p.left)).
+print(p.right).'
+run_ok "5.9 parametric body rejects nothing it should accept" "9"   'type Box[T] { v as T }
+let x as Box[Int] be Box { v: 1 }.
+set x.v to 9.
+print(to_text(x.v)).'
+reject_msg "5.9 type argument arity" "expects 1 type argument"   'type Box[T] { v as T }
+let x as Box be Box { v: 1 }.'
+reject_msg "5.9 record invariance" "cannot assign Box[Int] to Box[Text]"   'type Box[T] { v as T }
+let a as Box[Int] be Box { v: 1 }.
+let b as Box[Text] be a.'
+reject_msg "5.9 inference conflict" "inferred as both Int and Text"   'function two[T](a as T, b as T) as T
+  return a.
+end
+let z be two(1, "s").'
+reject_msg "5.9 no arithmetic on T" "requires two Int"   'function f[T](x as T) as Int
+  return x + 1.
+end
+let y be f(1).'
+reject_msg "5.9 ret-only parameter cannot be inferred" "cannot infer type parameter"   'function e[T]() as List[T]
+  return [].
+end
+let z be e().'
+reject_msg "5.9 parameters may not shadow built-ins" "shadows a built-in"   'function f[Int](x as Int) as Int
+  return x.
+end'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

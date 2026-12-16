@@ -286,6 +286,11 @@ static void test_fmt(void) {
     "let s be \"line\\nquote\\\"here\".",
     "# just a comment\nlet x be 1.  # trailing",
     "",
+    /* spec 5.9: generic declarations round-trip */
+    "type Box[T] { v as T }",
+    "type Pair[A, B] { left as A, right as B }",
+    "function id[T](x as T) as T\n  return x.\nend",
+    "function make[A, B](a as A, b as B) as Pair[A, B]\n  return Pair { left: a, right: b }.\nend",
   };
   for (size_t i = 0; i < sizeof ok_cases / sizeof *ok_cases; i++) {
     DiagList d;
@@ -365,6 +370,14 @@ static void test_sema_ok(void) {
     "fix PI be 3.\n",
     "let b be not (1 < 2) and true or false.\n",
     "native sq(x as Num) as Num.\nlet y be sq(2.0).\n",
+    /* spec 5.9: generic function inference + parametric body */
+    "function id[T](x as T) as T\n  return x.\nend\nlet a be id(1).\nlet b be id(\"s\").\n",
+    "function pick[T](xs as List[T], i as Int) as T\n  return xs[i].\nend\nlet v be pick([1, 2], 0).\n",
+    /* spec 5.9: generic record inference, member substitution, invariance ok path */
+    "type Box[T] { v as T }\nlet x be Box { v: 1 }.\nset x.v to 2.\nlet y be Box { v: \"s\" }.\n",
+    "type Pair[A, B] { left as A, right as B }\nfunction make[A, B](a as A, b as B) as Pair[A, B]\n  return Pair { left: a, right: b }.\nend\nlet p be make(1, \"t\").\nlet q be p.left.\n",
+    "type Box[T] { v as T }\nlet x as Box[Int] be Box { v: 1 }.\nset x.v to 9.\nlet n as Int be x.v.\n",
+    "function two[A, B](a as A, b as B) as B\n  return b.\nend\nlet z be two(1, \"s\").\nlet w be two(\"a\", 2).\n",
   };
   for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
     Arena a; arena_init(&a);
@@ -424,6 +437,27 @@ static void test_sema_errors(void) {
     {"let x as List[Any] be nil.\n", 0, "cannot assign Nil to List[Any]"},
     {"attempt\n let x be 1.\nrescue\n let y be 2.\nend\n", 1, NULL},
     {"let x be 1.\nset x to 2.\nset x to 3.\n", 1, NULL},
+    /* spec 5.9: generics — rejections */
+    {"type Box[T] { v as T }\nlet x as Box be Box { v: 1 }.\n", 0,
+     "expects 1 type argument"},
+    {"type Box[T] { v as T }\nlet x as Box[Int, Int] be Box { v: 1 }.\n", 0,
+     "expects 1 type argument"},
+    {"type Box[T] { v as T }\nlet a as Box[Int] be Box { v: 1 }.\nlet b as Box[Text] be a.\n", 0,
+     "cannot assign Box[Int] to Box[Text]"},
+    {"type Box[T] { v as T }\nlet x as Box[Int] be Box { v: 1 }.\nset x.v to \"s\".\n", 0,
+     "cannot assign Text to Int"},
+    {"function two[T](a as T, b as T) as T\n  return a.\nend\nlet z be two(1, \"s\").\n", 0,
+     "inferred as both Int and Text"},
+    {"function f[T](x as T) as Int\n  return x + 1.\nend\nlet y be f(1).\n", 0,
+     "requires two Int"},
+    {"function e[T]() as List[T]\n  return [].\nend\nlet z be e().\n", 0,
+     "cannot infer type parameter 'T'"},
+    {"function f[Int](x as Int) as Int\n  return x.\nend\n", 0,
+     "shadows a built-in"},
+    {"function f[T, T](x as T) as T\n  return x.\nend\n", 0,
+     "duplicate type parameter"},
+    {"type Box[T] { v as T }\nlet a be Box { v: 1 }.\nlet b as Box[Text] be a.\n", 0,
+     "cannot assign Box[Int] to Box[Text]"},
   };
   for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
     Arena a; arena_init(&a);
