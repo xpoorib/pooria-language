@@ -625,6 +625,12 @@ static Type *sema_index(Sema *s, Node *e) {
         return type_poison(a);
       }
       return type_text(a);
+    case TY_ANY:
+      /* Dynamic read (spec 5.5): indexing Any yields Any; the runtime
+       * raises a fault when the value is not indexable. Index-ASSIGNMENT
+       * through Any stays a compile error (sema_set) so writes always go
+       * through a concrete container type. */
+      return type_any(a);
     default:
       serr(s, e, "type %s cannot be indexed", type_to_string(a, ot));
       return type_poison(a);

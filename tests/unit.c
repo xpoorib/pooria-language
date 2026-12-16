@@ -1,4 +1,5 @@
 /* POORIA unit tests: lexer, parser, sema, verifier, VM pieces. */
+#define _POSIX_C_SOURCE 200809L /* nanosleep in msleep() */
 #include "common.h"
 #include "source.h"
 #include "lexer.h"
@@ -8,7 +9,24 @@
 #include "bc.h"
 #include "value.h"
 #include "fmt.h"
+#include "fs.h"
 #include "vm.h"
+#include "net.h"
+#include "http.h"
+#include <pthread.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+static void msleep(int ms) { Sleep(ms); }
+#else
+#include <time.h>
+static void msleep(int ms) {
+  struct timespec ts;
+  ts.tv_sec = ms / 1000;
+  ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+  nanosleep(&ts, NULL);
+}
+#endif
 
 static int failures = 0, checks = 0;
 
@@ -326,6 +344,7 @@ static void test_sema_ok(void) {
     "attempt\n raise \"boom\".\nrescue e as Error\n let m be e.message.\nend\n",
     "let f be function(n as Int) as Int\n return n + 1.\nend.\nlet g be f(1).\n",
     "function fact(n as Int) as Int\n if n <= 1 then return 1.\n end\n return n * fact(n - 1).\nend\n",
+    "let d as Any be {\"k\": 1}.\nlet v be d[\"k\"].\n", /* Any read OK */
     "let x as Num be 3.\n",             /* Int -> Num widening */
     /* top-level function signatures are hoisted: mutual recursion */
     "function even(n as Int) as Bool\n if n == 0 then return true. end\n"
@@ -340,8 +359,8 @@ static void test_sema_ok(void) {
     "let l as List[Int] be [].\n",
     "let m as Map[Text, Num] be { \"a\": 1, \"b\": 2.5 }.\n",
     /* spec 5.3: arithmetic/comparison through Any (static side) */
-    "let a as Any be 1.\nlet b be a + 2.5.\nlet c be a * 3.\n"
-    "let d be a < 10.\n",
+    "let a as Any be 1.\nlet b be a + 2.5.\nlet c be a * 3.\n",
+    "let a as Any be 1.\nlet d be a < 10.\n",
     "let e be 1 / 0.\n",                /* arithmetic type-wise fine */
     "fix PI be 3.\n",
     "let b be not (1 < 2) and true or false.\n",
@@ -399,6 +418,8 @@ static void test_sema_errors(void) {
     {"let m as Map[Num, Text] be { 1.0: \"x\" }.\n", 0, "map keys"},
     {"function f() as Text\n let a as Any be \"x\".\n return a.\nend\n", 0,
      "cannot assign Any to Text"},
+    {"let d as Any be {\"k\": 1}.\nset d[\"k\"] to 2.\n", 0,
+     "cannot be indexed"},
     {"let x as Int be nil.\n", 0, "cannot assign Nil to Int"},
     {"let x as List[Any] be nil.\n", 0, "cannot assign Nil to List[Any]"},
     {"attempt\n let x be 1.\nrescue\n let y be 2.\nend\n", 1, NULL},
@@ -787,10 +808,12 @@ static void test_runtime_hardening(void) {
   /* (a) closure capture count must match the child proto's upvalues */
   expect_image_reject(fill_closure_nc_mismatch, "closure-nc-mismatch",
                       "captures");
+  printf("hc:a\n");
 
   /* (b) module init protos must not capture upvalues */
   expect_image_reject(fill_init_upvalues, "init-upvalues",
                       "captures upvalues");
+  printf("hc:b\n");
 
   /* (c) nested huge frames: graceful fault, not OOM or segfault */
   {
@@ -813,8 +836,10 @@ static void test_runtime_hardening(void) {
     image_free(im);
     free(im);
   }
+  printf("hc:c-end\n");
 
   /* (d) the collector actually frees unrooted objects and keeps roots */
+  printf("hc:d-start\n");
   {
     CompileSession cs;
     cs_init(&cs);
@@ -849,8 +874,10 @@ static void test_runtime_hardening(void) {
     }
     cs_free(&cs);
   }
+  printf("hc:d-end\n");
 
   /* (e) map probes terminate on a table with no empty slots */
+  printf("hc:e-start\n");
   {
     CompileSession cs;
     cs_init(&cs);
@@ -884,25 +911,233 @@ static void test_runtime_hardening(void) {
     }
     cs_free(&cs);
   }
+  printf("hc:e-end\n");
 }
 
+/* Milestone 2: bounded file reads + atomic writes (fs.c). */
+static void test_fs_io_safety(void) {
+  const char *a = "por_unit_fs_a.dat";
+  const char *b = "por_unit_fs_b.dat";
+  size_t len = 0;
+  char *err = NULL;
+
+  /* bounded read: happy path */
+  CHECK(fs_write_file(a, "hello", 5) == 0, "fs_write_file failed");
+  char *buf = fs_read_file_max(a, 1024, &len, &err);
+  CHECK(buf != NULL && len == 5 && strcmp(buf, "hello") == 0,
+        "bounded read content");
+  CHECK(err == NULL, "bounded read reports no error");
+  free(buf);
+  free(err);
+  err = NULL;
+
+  /* size cap rejects before allocating */
+  buf = fs_read_file_max(a, 3, &len, &err);
+  CHECK(buf == NULL && err != NULL, "oversize read rejected");
+  free(err);
+  err = NULL;
+
+  /* directories are not regular files */
+  buf = fs_read_file_max(".", 1024, &len, &err);
+  CHECK(buf == NULL && err != NULL, "directory read rejected");
+  free(err);
+  err = NULL;
+
+  /* atomic write + atomic replace */
+  CHECK(fs_write_file_atomic(b, "abc", 3, &err) == 0, "atomic write");
+  CHECK(err == NULL, "atomic write reports no error");
+  buf = fs_read_file(b, &len);
+  CHECK(buf != NULL && len == 3 && strcmp(buf, "abc") == 0,
+        "atomic write content");
+  free(buf);
+  CHECK(fs_write_file_atomic(b, "abcdef", 6, &err) == 0, "atomic replace");
+  buf = fs_read_file(b, &len);
+  CHECK(buf != NULL && len == 6 && strcmp(buf, "abcdef") == 0,
+        "atomic replace content");
+  free(buf);
+
+  /* failure path: target untouched, reason reported */
+  err = NULL;
+  CHECK(fs_write_file_atomic("por_unit_nodir_zz/x", "a", 1, &err) != 0,
+        "atomic write fails for missing directory");
+  CHECK(err != NULL, "atomic failure reports a reason");
+  free(err);
+
+  /* symlink helper: plain files and missing paths are not symlinks */
+  CHECK(fs_is_symlink(a) == 0, "regular file is not a symlink");
+  CHECK(fs_is_symlink("por_unit_nodir_zz") == 0,
+        "missing path is not a symlink");
+
+  fs_remove_file(a);
+  fs_remove_file(b);
+}
+
+
+/* ---- networking: TCP loopback (echo over a pthread) + HTTP client ---- */
+
+static void *net_echo_thread(void *arg) {
+  char err[256];
+  int *out_port = (int *)arg;
+  int srv = por_tcp_listen("127.0.0.1", 0, 4, err, sizeof err);
+  if (srv < 0) return NULL;
+  *out_port = por_tcp_local_port(srv, err, sizeof err);
+  int c = por_tcp_accept(srv, 5000, err, sizeof err);
+  if (c >= 0) {
+    size_t n = 0;
+    char *b = por_tcp_recv(c, 1024, 5000, &n, err, sizeof err);
+    if (b) {
+      por_tcp_send(c, b, n, err, sizeof err);
+      free(b);
+    }
+    por_tcp_close(c, err, sizeof err);
+  }
+  por_tcp_close(srv, err, sizeof err);
+  return NULL;
+}
+
+static void test_net_tcp(void) {
+  pthread_t th;
+  int port = 0;
+  int ok = pthread_create(&th, NULL, net_echo_thread, &port);
+  CHECK(ok == 0, "pthread_create: %d", ok);
+  if (ok != 0) return;
+  for (int i = 0; i < 3000 && port == 0; i++) msleep(1);
+  CHECK(port > 0, "server port: %d", port);
+  char err[256];
+  err[0] = 0;
+  int c = por_tcp_connect("127.0.0.1", port, 3000, err, sizeof err);
+  CHECK(c >= 0, "connect: %s", err);
+  if (c >= 0) {
+    long sent = por_tcp_send(c, "ping", 4, err, sizeof err);
+    CHECK(sent == 4, "send returned %ld (%s)", sent, err);
+    size_t n = 0;
+    char *r = por_tcp_recv(c, 1024, 3000, &n, err, sizeof err);
+    CHECK(r != NULL && n == 4 && memcmp(r, "ping", 4) == 0,
+          "echo: n=%zu r=%.8s err=%s", n, r ? r : "(null)", err);
+    free(r);
+    /* server closed after the echo -> clean EOF, not an error */
+    char *eof = por_tcp_recv(c, 16, 3000, &n, err, sizeof err);
+    CHECK(eof != NULL && n == 0, "eof: ptr=%p n=%zu err=%s",
+          (void *)eof, n, err);
+    free(eof);
+    CHECK(por_tcp_close(c, err, sizeof err) == 0, "close: %s", err);
+  }
+  pthread_join(th, NULL);
+
+  /* refused: nothing listens on port 1 */
+  err[0] = 0;
+  int c2 = por_tcp_connect("127.0.0.1", 1, 1000, err, sizeof err);
+  CHECK(c2 < 0 && err[0] != 0, "refused connect should fail with a reason");
+
+  /* stale/foreign handle fails validation in the OS */
+  CHECK(por_tcp_send(99999, "x", 1, err, sizeof err) < 0,
+        "bad handle send must fail");
+  CHECK(por_tcp_recv(99999, 16, 100, &(size_t){0}, err, sizeof err) == NULL,
+        "bad handle recv must fail");
+
+  /* accept timeout is deterministic with no client */
+  int srv = por_tcp_listen("127.0.0.1", 0, 4, err, sizeof err);
+  CHECK(srv >= 0, "listen: %s", err);
+  if (srv >= 0) {
+    err[0] = 0;
+    int a = por_tcp_accept(srv, 200, err, sizeof err);
+    CHECK(a < 0 && strstr(err, "timed out") != NULL,
+          "accept timeout: rc=%d err=%s", a, err);
+    por_tcp_close(srv, err, sizeof err);
+  }
+}
+
+static void test_http_client(void) {
+  char err[512];
+  int st = 0;
+  char *hd = NULL;
+  uint8_t *body = NULL;
+  size_t blen = 0;
+
+  /* unsupported scheme must fail loudly, never be read as a path */
+  int rc = http_request_mem("GET", "ftp://example.com/x", NULL, 0, NULL, 0,
+                            NULL, &st, &hd, &body, &blen, err, sizeof err);
+  CHECK(rc != 0 && strstr(err, "unsupported") != NULL,
+        "scheme reject: rc=%d err=%s", rc, err);
+  free(hd); hd = NULL; free(body); body = NULL;
+
+  /* plain local path (mock-registry style target) */
+  const char *path = "tests/.http-test-body";
+  CHECK(fs_write_file_atomic(path, "hello-http", 10, NULL) == 0,
+        "write fixture");
+  rc = http_request_mem("GET", path, NULL, 0, NULL, 0, NULL, &st, &hd, &body,
+                        &blen, err, sizeof err);
+  CHECK(rc == 0, "local fetch: %s", err);
+  CHECK(st == 200, "status: %d", st);
+  CHECK(body && blen == 10 && memcmp(body, "hello-http", 10) == 0,
+        "body: len=%zu", blen);
+  CHECK(hd != NULL && hd[0] == 0, "local headers should be empty");
+  free(hd); hd = NULL; free(body); body = NULL;
+
+  /* file:// URL of the same target */
+  char url[128];
+  snprintf(url, sizeof url, "file://%s", path);
+  rc = http_request_mem("GET", url, NULL, 0, NULL, 0, NULL, &st, &hd, &body,
+                        &blen, err, sizeof err);
+  CHECK(rc == 0 && st == 200 && body && blen == 10,
+        "file url: rc=%d st=%d len=%zu (%s)", rc, st, blen, err);
+  free(hd); free(body);
+  fs_remove_file(path);
+}
+
+
+/* ---- fs_normalize lexical edges (spec 12.5) -------------------------- */
+static void test_fs_normalize(void) {
+  struct { const char *in, *want; } cases[] = {
+    {"", "."},
+    {".", "."},
+    {"a/b/../c", "a/c"},
+    {"/x/./y//z", "/x/y/z"},
+    {"/../a", "/a"},
+    {"..", ".."},
+    {"../..", "../.."},
+    {"a/..", "."},
+    {"/", "/"},
+    {"a//b/", "a/b"},
+    {"./a", "a"},
+    {"a/./b", "a/b"},
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    char *r = fs_normalize(cases[i].in);
+    CHECK(r && strcmp(r, cases[i].want) == 0,
+          "normalize('%s') = '%s', want '%s'",
+          cases[i].in, r ? r : "(null)", cases[i].want);
+    free(r);
+  }
+}
+
+/* Unbuffered progress: if a platform crashes mid-suite, the last
+ * "run <test>" line in CI annotations names the culprit (stdout would
+ * otherwise be lost in the stdio buffer on abort). */
+#define RUN(t) do { printf("run %s\n", #t); fflush(stdout); t(); } while (0)
+
 int main(void) {
-  test_lex_basic();
-  test_lex_dot_rules();
-  test_lex_strings();
-  test_lex_keywords();
-  test_parse_program();
-  test_parse_expressions();
-  test_parse_errors();
-  test_parse_multi_error();
-  test_parse_control();
-  test_pbc_negative();
-  test_runtime_hardening();
-  test_repl_session_bounded();
-  test_sema_ok();  test_fmt();
-  test_sema_errors();
-  test_sema_closures();
-  test_type_compat();
+  setvbuf(stdout, NULL, _IONBF, 0);
+  RUN(test_lex_basic);
+  RUN(test_lex_dot_rules);
+  RUN(test_lex_strings);
+  RUN(test_lex_keywords);
+  RUN(test_parse_program);
+  RUN(test_parse_expressions);
+  RUN(test_parse_errors);
+  RUN(test_parse_multi_error);
+  RUN(test_parse_control);
+  RUN(test_pbc_negative);
+  RUN(test_runtime_hardening);
+  RUN(test_repl_session_bounded);
+  RUN(test_sema_ok);  RUN(test_fmt);
+  RUN(test_sema_errors);
+  RUN(test_sema_closures);
+  RUN(test_type_compat);
+  RUN(test_fs_io_safety);
+  RUN(test_fs_normalize);
+  RUN(test_net_tcp);
+  RUN(test_http_client);
   printf("unit: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }

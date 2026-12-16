@@ -38,4 +38,25 @@ int http_fetch(const char *url, const char *dest_path,
 int http_fetch_mem(const char *url, uint8_t **out, size_t *out_len,
                    const HttpOpts *opts, char *err, size_t errsz);
 
+/* Perform an HTTP request and read the response into memory.
+ * - method: "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", ... (NULL = GET)
+ * - headers: nheaders name/value pairs (either may be NULL to skip)
+ * - body: request body (body_len may be 0; NULL = no body)
+ * - out_status: HTTP status code (file:// and local paths report 200)
+ * - out_hdrs: malloc'd raw header block of the FINAL response (may be
+ *   "" ), caller frees
+ * - out/out_len: response body, caller frees
+ * Only http://, https:// and file:// (or a plain local path) are
+ * accepted; any other scheme fails with an explicit error instead of
+ * being treated as a filesystem path. http(s) uses the system curl
+ * (same dependency and no-shell argv execution as http_fetch).
+ * Returns 0 on success (even for 4xx/5xx - read out_status). */
+int http_request_mem(const char *method, const char *url,
+                     const char *const *headers, int nheaders,
+                     const char *body, size_t body_len,
+                     const HttpOpts *opts,
+                     int *out_status, char **out_hdrs,
+                     uint8_t **out, size_t *out_len,
+                     char *err, size_t errsz);
+
 #endif

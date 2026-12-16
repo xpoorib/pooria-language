@@ -353,10 +353,13 @@ additionally coerce a mixed `Int`/`Num` pair that arrives through `Any`.
 * Unary `-`: `Int` or `Num`.
 * Indexing `e[i]`: `e` is `List[T]` (`i` is `Int`, result `T`),
   `Map[K,V]` (`i` accepts `K`, result `V` — a missing key raises `fault`),
-  or `Text` (`i` is `Int`, result `Text`: the `i`-th **code point** as a
+  `Text` (`i` is `Int`, result `Text`: the `i`-th **code point** as a
   1-character `Text`; indices are code-point positions, not byte offsets,
-  and an out-of-range index raises `fault`). List out-of-range indexing
-  also raises `fault`.
+  and an out-of-range index raises `fault`), or `Any` (dynamic read:
+  result `Any`; the runtime raises `fault` when the value is not
+  indexable). List out-of-range indexing also raises `fault`.
+  Index-**assignment** through `Any` is a compile error — writes require
+  a concrete container type.
 * Member `e.f`: `e` is a record (field type), a module (member type), or
   `Error` (`.message`, `.kind` — both `Text`).
 
@@ -754,10 +757,33 @@ exits with status 1.
 
 ### 12.5 Files
 
-`read write append exists remove mkdir is_file is_dir list read_lines`.
+`read write append exists remove mkdir is_file is_dir list read_lines`
+`size mtime copy move rmdir remove_all join normalize temp_file temp_dir`
+`cwd is_symlink env set_env env_or`.
+
 All paths are `Text`. `read`/`write`/`append`/`remove` raise `io` errors
 on failure (catchable with `attempt`/`rescue`); `exists` returns `false`
 rather than raising. `read_lines` splits on `\n`.
+
+- `size` is the byte length of a regular file; `mtime` is the
+  modification time in epoch seconds. Both fault (kind `fs`) when the
+  file is missing or not a regular file.
+- `copy` streams through a sibling temporary file and renames it into
+  place; `move` is a rename; `rmdir` removes an *empty* directory;
+  `remove_all` removes a tree recursively without following symlinks.
+- `join(a, b)` appends with a single `/`; `normalize` is purely
+  lexical: it collapses `//`, `.` and `..`, converts `\` to `/` on
+  Windows, and does **not** resolve symlinks. `""` and `"."` normalize
+  to `"."`.
+- `temp_file`/`temp_dir` create private entries under `$TMPDIR`
+  (Windows: `%TEMP%`/`%TMP%`, else the working directory); the caller
+  owns them and must clean them up.
+- `cwd` is the process working directory. `is_symlink` is always
+  `false` on Windows (the platform layer documents no symlink support).
+- `env(name)` returns the value or `""`; `env_or(name, fallback)`
+  returns the fallback when unset; `set_env` updates the process
+  environment (names containing `=` are ignored). Faults use kind
+  `fs`.
 
 ### 12.6 Time
 
@@ -768,15 +794,113 @@ rather than raising. `read_lines` splits on `\n`.
 
 ### 12.7 Conversion
 
-`expect_int expect_num expect_text expect_bool` (`use Conversion.`) —
-explicit, checked conversions from `Any` into a concrete type. POORIA
-never flows `Any` into a concrete type implicitly (§5.3); these
-functions perform the conversion at runtime. Each returns the value
-when it has the required type (`expect_num` also accepts `Int` and
-widens it) and otherwise raises a catchable `fault` naming the actual
-type, e.g. `expected Int, got Text`.
+`expect_int expect_num expect_text expect_bool expect_list expect_map`
+(`use Conversion.`) — explicit, checked conversions from `Any` into a
+concrete type. POORIA never flows `Any` into a concrete type implicitly
+(§5.3); these functions perform the conversion at runtime. Each returns
+the value when it has the required type (`expect_num` also accepts `Int`
+and widens it; `expect_list` / `expect_map` return the *same* object,
+typed `List[Any]` / `Map[Any, Any]`, without copying; `expect_func`
+accepts closures and native functions and returns them as `Func`) and
+otherwise raises a catchable `fault` naming the actual type, e.g.
+`expected Int, got Text`.
 
 ---
+
+### 12.8 JSON
+
+`use JSON.` — parse and serialize JSON (the reader/writer is the same
+depth-limited, strict implementation that backs manifests and registry
+metadata; it is fuzz-tested).
+
+- `parse(text as Text) as Any` — JSON value → POORIA value: `null` →
+  `nil`, `true`/`false` → `Bool`, numbers → `Int` when integral within
+  ±9·10¹⁵ (else `Num`), strings → `Text` (UTF-8, `\uXXXX` and
+  surrogate pairs decoded), arrays → `List`, objects → `Map[Text, …]`
+  with insertion-deduplicated keys. Invalid input raises a catchable
+  `fault` with kind `"json"`; nesting deeper than 64 is rejected.
+- `stringify(value as Any) as Text` — POORIA value → JSON text:
+  `nil`/`Bool`/`Int`/`Num`/`Text`/`List`/`Map`/records (field names as
+  keys). Map keys are rendered as text (`Text` as-is; `Int`, `Bool`,
+  `Nil`, `Num` in their JSON spelling — parsing always yields `Text`
+  keys). Functions, errors, modules and iterators are not
+  representable, and structures nested deeper than 64 levels (which
+  includes cyclic lists) raise `fault` with kind `"json"`. Compact
+  output, no trailing newline.
+- `stringify_pretty(value as Any) as Text` — same, 2-space indented,
+  no trailing newline.
+- `valid(text as Text) as Bool` — `true` when `text` parses; never
+  faults on `Text` input.
+
+Dynamic access: a parsed value is `Any`; index it (`d["key"]` yields
+`Any`, §5.5) or narrow it with `Conversion.expect_map` / `expect_list` /
+`expect_int` … before use in typed positions.
+
+---
+
+### 12.9 Networking (`Net`, `HTTP`)
+
+### TCP sockets (`use Net.`)
+
+`Net` exposes blocking TCP primitives. Sockets are opaque positive
+`Int` handles; every operation validates the handle through the OS, so
+a closed or foreign handle raises a fault instead of touching an
+unrelated descriptor.
+
+```
+Net.tcp_listen(host as Text, port as Int, backlog as Int) as Int
+Net.tcp_connect(host as Text, port as Int, timeout_ms as Int) as Int
+Net.tcp_accept(server as Int, timeout_ms as Int) as Int
+Net.tcp_send(sock as Int, data as Text) as Int
+Net.tcp_recv(sock as Int, max_bytes as Int, timeout_ms as Int) as Text
+Net.tcp_close(sock as Int) as Bool
+Net.tcp_set_timeout(sock as Int, timeout_ms as Int) as Bool
+Net.tcp_local_port(sock as Int) as Int
+```
+
+- Timeouts are milliseconds; `timeout_ms <= 0` waits indefinitely.
+  `accept` and `recv` report a timeout as a fault (kind `net`).
+- `port` 0 on `listen` binds an ephemeral port; read it back with
+  `tcp_local_port`.
+- `tcp_send` returns the number of bytes sent (the UTF-8 byte length
+  of `data`); `tcp_recv` returns up to `max_bytes` bytes (1..16 MiB) as
+  `Text`, and `""` with no fault means the peer closed the connection.
+- Failures raise catchable faults with kind `net`.
+- The API is synchronous: a single-threaded program cannot serve and
+  connect concurrently on one thread. Concurrency support is a staged,
+  documented foundation (see `docs/ASYNC_RUNTIME.md`); this module
+  makes no async claims.
+- Implemented with POSIX sockets on Linux/macOS and winsock on Windows
+  (MSYS2). DNS resolution uses `getaddrinfo`.
+
+### HTTP client (`use HTTP.`)
+
+```
+HTTP.http_request(method as Text, url as Text,
+                  headers as Map[Any, Any], body as Text,
+                  timeout_ms as Int) as Map[Any, Any]
+HTTP.get(url as Text) as Map[Any, Any]
+HTTP.post(url as Text, body as Text) as Map[Any, Any]
+HTTP.put(url as Text, body as Text) as Map[Any, Any]
+HTTP.delete(url as Text) as Map[Any, Any]
+```
+
+- The result map has `"status"` (`Int`), `"body"` (`Text`) and
+  `"headers"` (`Map[Text, Text]`, header names lowercased for
+  case-insensitive lookup).
+- Only `http://`, `https://` and `file://` (or a plain local path) are
+  accepted; any other scheme raises a fault with kind `http` instead of
+  being treated as a filesystem path.
+- `http(s)` requires the system `curl` in `PATH`; the command is built
+  as an argv vector (never through a shell), the same transport the
+  package manager uses. `file://` and local paths are read directly and
+  report status 200 with no headers.
+- Redirects are followed. HTTP 4xx/5xx responses are returned normally
+  (read `status`); transport failures raise kind `http`.
+- `timeout_ms` applies to the whole request; for `http(s)` it is
+  rounded up to whole seconds (curl granularity), and `0` selects the
+  library default (30 s). Response bodies are capped at 64 MiB by
+  default. For `file://` the timeout does not apply.
 
 ## 13. Compatibility policy
 

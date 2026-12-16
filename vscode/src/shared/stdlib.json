@@ -465,6 +465,98 @@
       "doc": "Collections module: list/map helpers and generic algorithms."
     },
     {
+      "name": "Conversion",
+      "bundled": "lib/Conversion.por",
+      "symbols": [
+        {
+          "name": "expect_int",
+          "kind": "native",
+          "detail": "native expect_int(v as Any) as Int",
+          "doc": "Conversion module: explicit, checked conversions from dynamic values.\nPOORIA's static types never flow Any into a concrete type implicitly\n(spec 5.3); these functions perform the conversion at runtime and\nraise a catchable fault on a type mismatch (spec 12.7).",
+          "params": [
+            {
+              "name": "v",
+              "type": "Any"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "expect_num",
+          "kind": "native",
+          "detail": "native expect_num(v as Any) as Num",
+          "params": [
+            {
+              "name": "v",
+              "type": "Any"
+            }
+          ],
+          "ret": "Num"
+        },
+        {
+          "name": "expect_text",
+          "kind": "native",
+          "detail": "native expect_text(v as Any) as Text",
+          "params": [
+            {
+              "name": "v",
+              "type": "Any"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "expect_bool",
+          "kind": "native",
+          "detail": "native expect_bool(v as Any) as Bool",
+          "params": [
+            {
+              "name": "v",
+              "type": "Any"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "expect_list",
+          "kind": "native",
+          "detail": "native expect_list(v as Any) as List[Any]",
+          "params": [
+            {
+              "name": "v",
+              "type": "Any"
+            }
+          ],
+          "ret": "List[Any]"
+        },
+        {
+          "name": "expect_map",
+          "kind": "native",
+          "detail": "native expect_map(v as Any) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "v",
+              "type": "Any"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "expect_func",
+          "kind": "native",
+          "detail": "native expect_func(v as Any) as Func",
+          "params": [
+            {
+              "name": "v",
+              "type": "Any"
+            }
+          ],
+          "ret": "Func"
+        }
+      ],
+      "doc": "Conversion module: explicit, checked conversions from dynamic values.\nPOORIA's static types never flow Any into a concrete type implicitly\n(spec 5.3); these functions perform the conversion at runtime and\nraise a catchable fault on a type mismatch (spec 12.7)."
+    },
+    {
       "name": "Files",
       "bundled": "lib/Files.por",
       "symbols": [
@@ -583,6 +675,175 @@
             }
           ],
           "ret": "List[Any]"
+        },
+        {
+          "name": "fs_size",
+          "kind": "native",
+          "detail": "native fs_size(path as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "fs_mtime",
+          "kind": "native",
+          "detail": "native fs_mtime(path as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "fs_copy",
+          "kind": "native",
+          "detail": "native fs_copy(src as Text, dest as Text) as Void",
+          "params": [
+            {
+              "name": "src",
+              "type": "Text"
+            },
+            {
+              "name": "dest",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "fs_move",
+          "kind": "native",
+          "detail": "native fs_move(src as Text, dest as Text) as Void",
+          "params": [
+            {
+              "name": "src",
+              "type": "Text"
+            },
+            {
+              "name": "dest",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "fs_rmdir",
+          "kind": "native",
+          "detail": "native fs_rmdir(path as Text) as Void",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "fs_remove_all",
+          "kind": "native",
+          "detail": "native fs_remove_all(path as Text) as Void",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "fs_join",
+          "kind": "native",
+          "detail": "native fs_join(a as Text, b as Text) as Text",
+          "params": [
+            {
+              "name": "a",
+              "type": "Text"
+            },
+            {
+              "name": "b",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "fs_normalize",
+          "kind": "native",
+          "detail": "native fs_normalize(path as Text) as Text",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "fs_temp_file",
+          "kind": "native",
+          "detail": "native fs_temp_file() as Text",
+          "params": [],
+          "ret": "Text"
+        },
+        {
+          "name": "fs_temp_dir",
+          "kind": "native",
+          "detail": "native fs_temp_dir() as Text",
+          "params": [],
+          "ret": "Text"
+        },
+        {
+          "name": "fs_cwd",
+          "kind": "native",
+          "detail": "native fs_cwd() as Text",
+          "params": [],
+          "ret": "Text"
+        },
+        {
+          "name": "fs_is_symlink",
+          "kind": "native",
+          "detail": "native fs_is_symlink(path as Text) as Bool",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "fs_env_get",
+          "kind": "native",
+          "detail": "native fs_env_get(name as Text) as Text",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "fs_env_set",
+          "kind": "native",
+          "detail": "native fs_env_set(name as Text, value as Text) as Void",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "value",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
         },
         {
           "name": "read",
@@ -711,9 +972,286 @@
             }
           ],
           "ret": "List[Any]"
+        },
+        {
+          "name": "size",
+          "kind": "function",
+          "detail": "function size(path as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "mtime",
+          "kind": "function",
+          "detail": "function mtime(path as Text) as Int",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "copy",
+          "kind": "function",
+          "detail": "function copy(src as Text, dest as Text) as Void",
+          "params": [
+            {
+              "name": "src",
+              "type": "Text"
+            },
+            {
+              "name": "dest",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "move",
+          "kind": "function",
+          "detail": "function move(src as Text, dest as Text) as Void",
+          "params": [
+            {
+              "name": "src",
+              "type": "Text"
+            },
+            {
+              "name": "dest",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "rmdir",
+          "kind": "function",
+          "detail": "function rmdir(path as Text) as Void",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "remove_all",
+          "kind": "function",
+          "detail": "function remove_all(path as Text) as Void",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "join",
+          "kind": "function",
+          "detail": "function join(a as Text, b as Text) as Text",
+          "params": [
+            {
+              "name": "a",
+              "type": "Text"
+            },
+            {
+              "name": "b",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "normalize",
+          "kind": "function",
+          "detail": "function normalize(path as Text) as Text",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "temp_file",
+          "kind": "function",
+          "detail": "function temp_file() as Text",
+          "params": [],
+          "ret": "Text"
+        },
+        {
+          "name": "temp_dir",
+          "kind": "function",
+          "detail": "function temp_dir() as Text",
+          "params": [],
+          "ret": "Text"
+        },
+        {
+          "name": "cwd",
+          "kind": "function",
+          "detail": "function cwd() as Text",
+          "params": [],
+          "ret": "Text"
+        },
+        {
+          "name": "is_symlink",
+          "kind": "function",
+          "detail": "function is_symlink(path as Text) as Bool",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "env",
+          "kind": "function",
+          "detail": "function env(name as Text) as Text",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "set_env",
+          "kind": "function",
+          "detail": "function set_env(name as Text, value as Text) as Void",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "value",
+              "type": "Text"
+            }
+          ],
+          "ret": "Void"
+        },
+        {
+          "name": "env_or",
+          "kind": "function",
+          "detail": "function env_or(name as Text, fallback as Text) as Text",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "fallback",
+              "type": "Text"
+            }
+          ],
+          "ret": "Text"
         }
       ],
       "doc": "Filesystem module: reading, writing and inspecting files.\nAll paths are Text; directories are plain paths (no path objects yet)."
+    },
+    {
+      "name": "HTTP",
+      "bundled": "lib/HTTP.por",
+      "symbols": [
+        {
+          "name": "http_request",
+          "kind": "native",
+          "detail": "native http_request(method as Text, url as Text, headers as Map[Any,Any], body as Text, timeout_ms as Int) as Map[Any,Any]",
+          "doc": "HTTP module: HTTP client (spec 12.9).\n\nhttp(s) URLs are fetched with the system curl binary (no shell - the\nURL and headers are passed as an argv vector); file:// URLs and plain\npaths are read directly. Only http://, https:// and file:// are\naccepted - any other scheme faults instead of being read as a path.\nRedirects are followed. timeout_ms is rounded up to whole seconds for\nhttp(s) (curl granularity) and 0 means the library default (30s).",
+          "params": [
+            {
+              "name": "method",
+              "type": "Text"
+            },
+            {
+              "name": "url",
+              "type": "Text"
+            },
+            {
+              "name": "headers",
+              "type": "Map[Any,Any]"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            },
+            {
+              "name": "timeout_ms",
+              "type": "Int"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "get",
+          "kind": "function",
+          "detail": "function get(url as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "url",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "post",
+          "kind": "function",
+          "detail": "function post(url as Text, body as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "url",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "put",
+          "kind": "function",
+          "detail": "function put(url as Text, body as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "url",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        },
+        {
+          "name": "delete",
+          "kind": "function",
+          "detail": "function delete(url as Text) as Map[Any,Any]",
+          "params": [
+            {
+              "name": "url",
+              "type": "Text"
+            }
+          ],
+          "ret": "Map[Any,Any]"
+        }
+      ],
+      "doc": "HTTP module: HTTP client (spec 12.9).\n\nhttp(s) URLs are fetched with the system curl binary (no shell - the\nURL and headers are passed as an argv vector); file:// URLs and plain\npaths are read directly. Only http://, https:// and file:// are\naccepted - any other scheme faults instead of being read as a path.\nRedirects are followed. timeout_ms is rounded up to whole seconds for\nhttp(s) (curl granularity) and 0 means the library default (30s)."
     },
     {
       "name": "IO",
@@ -759,6 +1297,110 @@
         }
       ],
       "doc": "IO module: console input and program termination."
+    },
+    {
+      "name": "JSON",
+      "bundled": "lib/JSON.por",
+      "symbols": [
+        {
+          "name": "json_parse",
+          "kind": "native",
+          "detail": "native json_parse(text as Text) as Any",
+          "doc": "JSON module: parse and serialize JSON values (spec 12.8).\n\nparse(text)          Text -> Any; faults with kind \"json\" on invalid\n                     input (depth-limited, UTF-8 + surrogate aware).\nstringify(value)     Any -> Text; faults with kind \"json\" when the\n                     value is not representable (functions, errors,\n                     modules) or nested deeper than 64 levels.\nstringify_pretty     same, 2-space indented.\nvalid(text)          Text -> Bool; never faults on Text input.\n\nNumbers: integral JSON numbers within +/-9e15 become Int, everything\nelse Num. Objects become Map values; read them dynamically\n(d[\"key\"] yields Any) or narrow with Conversion.expect_map /\nexpect_list / expect_int and friends.",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "Any"
+        },
+        {
+          "name": "json_stringify",
+          "kind": "native",
+          "detail": "native json_stringify(value as Any) as Text",
+          "params": [
+            {
+              "name": "value",
+              "type": "Any"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "json_stringify_pretty",
+          "kind": "native",
+          "detail": "native json_stringify_pretty(value as Any) as Text",
+          "params": [
+            {
+              "name": "value",
+              "type": "Any"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "json_valid",
+          "kind": "native",
+          "detail": "native json_valid(text as Text) as Bool",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "parse",
+          "kind": "function",
+          "detail": "function parse(text as Text) as Any",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "Any"
+        },
+        {
+          "name": "stringify",
+          "kind": "function",
+          "detail": "function stringify(value as Any) as Text",
+          "params": [
+            {
+              "name": "value",
+              "type": "Any"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "stringify_pretty",
+          "kind": "function",
+          "detail": "function stringify_pretty(value as Any) as Text",
+          "params": [
+            {
+              "name": "value",
+              "type": "Any"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "valid",
+          "kind": "function",
+          "detail": "function valid(text as Text) as Bool",
+          "params": [
+            {
+              "name": "text",
+              "type": "Text"
+            }
+          ],
+          "ret": "Bool"
+        }
+      ],
+      "doc": "JSON module: parse and serialize JSON values (spec 12.8).\n\nparse(text)          Text -> Any; faults with kind \"json\" on invalid\n                     input (depth-limited, UTF-8 + surrogate aware).\nstringify(value)     Any -> Text; faults with kind \"json\" when the\n                     value is not representable (functions, errors,\n                     modules) or nested deeper than 64 levels.\nstringify_pretty     same, 2-space indented.\nvalid(text)          Text -> Bool; never faults on Text input.\n\nNumbers: integral JSON numbers within +/-9e15 become Int, everything\nelse Num. Objects become Map values; read them dynamically\n(d[\"key\"] yields Any) or narrow with Conversion.expect_map /\nexpect_list / expect_int and friends."
     },
     {
       "name": "Math",
@@ -1060,6 +1702,146 @@
         }
       ],
       "doc": "Math module: powers, trigonometry, rounding and comparisons.\nFunctions declared `native` are provided by the POORIA runtime;\neverything below is ordinary POORIA code."
+    },
+    {
+      "name": "Net",
+      "bundled": "lib/Net.por",
+      "symbols": [
+        {
+          "name": "tcp_listen",
+          "kind": "native",
+          "detail": "native tcp_listen(host as Text, port as Int, backlog as Int) as Int",
+          "doc": "Net module: blocking TCP sockets (spec 12.9).\n\nSockets are Int handles. Every operation is blocking with an explicit\ntimeout in milliseconds (timeout_ms <= 0 waits indefinitely); errors\nraise catchable faults with kind \"net\". Handles are validated by the\nOS on every call - using a closed handle faults instead of touching\nan unrelated descriptor. These are synchronous primitives: a program\ncannot both serve and talk on the same thread (see ASYNC_RUNTIME for\nthe staged foundation).",
+          "params": [
+            {
+              "name": "host",
+              "type": "Text"
+            },
+            {
+              "name": "port",
+              "type": "Int"
+            },
+            {
+              "name": "backlog",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "tcp_connect",
+          "kind": "native",
+          "detail": "native tcp_connect(host as Text, port as Int, timeout_ms as Int) as Int",
+          "params": [
+            {
+              "name": "host",
+              "type": "Text"
+            },
+            {
+              "name": "port",
+              "type": "Int"
+            },
+            {
+              "name": "timeout_ms",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "tcp_accept",
+          "kind": "native",
+          "detail": "native tcp_accept(server as Int, timeout_ms as Int) as Int",
+          "params": [
+            {
+              "name": "server",
+              "type": "Int"
+            },
+            {
+              "name": "timeout_ms",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "tcp_send",
+          "kind": "native",
+          "detail": "native tcp_send(sock as Int, data as Text) as Int",
+          "params": [
+            {
+              "name": "sock",
+              "type": "Int"
+            },
+            {
+              "name": "data",
+              "type": "Text"
+            }
+          ],
+          "ret": "Int"
+        },
+        {
+          "name": "tcp_recv",
+          "kind": "native",
+          "detail": "native tcp_recv(sock as Int, max_bytes as Int, timeout_ms as Int) as Text",
+          "params": [
+            {
+              "name": "sock",
+              "type": "Int"
+            },
+            {
+              "name": "max_bytes",
+              "type": "Int"
+            },
+            {
+              "name": "timeout_ms",
+              "type": "Int"
+            }
+          ],
+          "ret": "Text"
+        },
+        {
+          "name": "tcp_close",
+          "kind": "native",
+          "detail": "native tcp_close(sock as Int) as Bool",
+          "params": [
+            {
+              "name": "sock",
+              "type": "Int"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "tcp_set_timeout",
+          "kind": "native",
+          "detail": "native tcp_set_timeout(sock as Int, timeout_ms as Int) as Bool",
+          "params": [
+            {
+              "name": "sock",
+              "type": "Int"
+            },
+            {
+              "name": "timeout_ms",
+              "type": "Int"
+            }
+          ],
+          "ret": "Bool"
+        },
+        {
+          "name": "tcp_local_port",
+          "kind": "native",
+          "detail": "native tcp_local_port(sock as Int) as Int",
+          "params": [
+            {
+              "name": "sock",
+              "type": "Int"
+            }
+          ],
+          "ret": "Int"
+        }
+      ],
+      "doc": "Net module: blocking TCP sockets (spec 12.9).\n\nSockets are Int handles. Every operation is blocking with an explicit\ntimeout in milliseconds (timeout_ms <= 0 waits indefinitely); errors\nraise catchable faults with kind \"net\". Handles are validated by the\nOS on every call - using a closed handle faults instead of touching\nan unrelated descriptor. These are synchronous primitives: a program\ncannot both serve and talk on the same thread (see ASYNC_RUNTIME for\nthe staged foundation)."
     },
     {
       "name": "Strings",

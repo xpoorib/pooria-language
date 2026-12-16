@@ -21,17 +21,31 @@ static int has_suffix(const char *s, const char *suf) {
 
 /* Recursively collect every "*_test.por" under dir into `out` (malloc'd
  * paths). Hidden entries (leading '.') are skipped: .git, .pooria, and
- * editor directories. */
-static void walk_dir(const char *dir, Vec *out) {
+ * editor directories. Symbolic links are never followed (no traversal
+ * outside the requested tree, no symlink cycles). Returns the number of
+ * directories that could not be read. */
+static int walk_dir(const char *dir, int depth, Vec *out) {
+  if (depth > 64) {
+    fprintf(stderr, "por test: directory depth limit reached at '%s'\n",
+            dir);
+    return 1;
+  }
   DIR *d = opendir(dir);
-  if (!d) return;
+  if (!d) {
+    fprintf(stderr, "por test: cannot read directory '%s': %s\n", dir,
+            strerror(errno));
+    return 1;
+  }
+  int errs = 0;
   struct dirent *e;
   while ((e = readdir(d)) != NULL) {
     if (e->d_name[0] == '.') continue;
     char *path = fs_join(dir, e->d_name);
     if (!path) continue;
-    if (fs_is_dir(path)) {
-      walk_dir(path, out);
+    if (fs_is_symlink(path)) {
+      free(path); /* never follow symlinks */
+    } else if (fs_is_dir(path)) {
+      errs += walk_dir(path, depth + 1, out);
       free(path);
     } else if (has_suffix(path, "_test.por")) {
       vec_push(out, path); /* owned */
@@ -40,6 +54,7 @@ static void walk_dir(const char *dir, Vec *out) {
     }
   }
   closedir(d);
+  return errs;
 }
 
 static int cmp_str(const void *a, const void *b) {
@@ -260,13 +275,18 @@ int cmd_test(int argc, char **argv) {
   /* discover */
   Vec files;
   vec_init(&files);
+  int walk_errs = 0;
   if (paths.len == 0) {
-    walk_dir(".", &files);
+    walk_errs += walk_dir(".", 0, &files);
   } else {
     for (int i = 0; i < paths.len; i++) {
       const char *p = paths.items[i];
-      if (fs_is_dir(p)) {
-        walk_dir(p, &files);
+      if (fs_is_symlink(p) && fs_is_dir(p)) {
+        fprintf(stderr,
+                "por test: refusing to walk symlinked directory '%s'\n", p);
+        walk_errs++;
+      } else if (fs_is_dir(p)) {
+        walk_errs += walk_dir(p, 0, &files);
       } else if (fs_exists(p)) {
         vec_push(&files, por_strdup(p));
       } else {
@@ -282,13 +302,30 @@ int cmd_test(int argc, char **argv) {
   for (int i = 0; i < paths.len; i++) free(paths.items[i]);
   vec_free(&paths);
 
+  if (walk_errs > 0) {
+    fprintf(stderr, "por test: %d director%s could not be read\n", walk_errs,
+            walk_errs == 1 ? "y" : "ies");
+    for (int j = 0; j < files.len; j++) free(files.items[j]);
+    vec_free(&files);
+    return 2;
+  }
   if (files.len == 0) {
     fprintf(stderr, "por test: no '*_test.por' files found\n");
     vec_free(&files);
     return 2;
   }
-  /* deterministic order */
+  /* deterministic order; drop duplicate inputs */
   qsort(files.items, (size_t)files.len, sizeof(void *), cmp_str);
+  int w = 0;
+  for (int i = 0; i < files.len; i++) {
+    if (w > 0 && strcmp((char *)files.items[w - 1],
+                        (char *)files.items[i]) == 0) {
+      free(files.items[i]);
+      continue;
+    }
+    files.items[w++] = files.items[i];
+  }
+  files.len = w;
   const int nfiles = files.len;
 
   TestResult *results = por_calloc((size_t)nfiles, sizeof(TestResult));

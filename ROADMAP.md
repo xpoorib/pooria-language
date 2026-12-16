@@ -58,14 +58,16 @@ compiler builds the POORIA compiler, which then rebuilds itself.)
 | Tool | Status |
 |---|---|
 | `por run/build/check/dis/repl/version` | ✅ shipped |
-| `por fmt` (formatter) | planned — needs a concrete syntax-fidelity story |
-| `por test` (test runner) | planned — golden tests exist; runner is next |
+| `por fmt` (formatter) | ✅ shipped — AST printer with `#`-comments kept, idempotent (`--check`), syntax errors refuse (exit 2); unit + integration suites |
+| `por test` (test runner) | ✅ shipped — `*_test.por` discovery, `--verbose`/`--json`, exit 0/1/2; integration suite |
 | package manager | ✅ shipped — `por init/install/remove/update/list/search/info/verify/publish/validate`, `pooria.lock`, SHA-256 integrity, offline cache, configurable/local registry (docs/package-manager.md) |
 | cross-platform CI | ✅ shipped — Ubuntu (gcc + Clang, incl. ASan/UBSan), Windows (MSYS2 UCRT64), macOS, libFuzzer smoke and VS Code jobs on every push/PR (macOS claims valid only while its job is green) |
 | debugger | planned — needs DWARF-like line tables in `.pbc` (line tables already exist) |
 | language server | partial — the VS Code extension ships its own tested TS LSP server; a standalone `por lsp` binary (reusing the C compiler) is planned |
 | VS Code extension | ✅ shipped — grammar, diagnostics (via `por check`), completion, hover, definition/references, snippets; 89 tests in CI (debugger integration pending) |
-| networking stdlib module | planned — spec §10 reserves it |
+| networking stdlib module (`Net`/`HTTP`) | ✅ shipped — blocking TCP + HTTP client (scheme allow-list, shell-free curl), spec §12.9; unit + integration; exercised on Ubuntu/Windows/macOS CI |
+| JSON / filesystem stdlib (`JSON`/`Files`/`Conversion`) | ✅ shipped — parse/stringify, 23 file ops incl. atomic writes + temp dirs, checked `expect_*` casts; spec §12.5/§12.7/§12.8 |
+| `por lint` / `por doc` / `por clean` | ✅ shipped — diagnostics+hygiene+fmt-drift (0/1/2), signature Markdown, `*.pbc`-only cleanup; integration suite |
 
 ## Versioning
 

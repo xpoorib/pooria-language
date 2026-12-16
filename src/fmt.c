@@ -11,6 +11,7 @@
 #include "fmt.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -676,16 +677,16 @@ static int fmt_one(const char *path, int check, int *changed, int *errors) {
     (*changed)++;
     printf("%s\n", path);
     if (!check) {
-      FILE *f = fopen(path, "wb");
-      if (!f) {
-        fprintf(stderr, "pooria fmt: cannot write '%s'\n", path);
+      char *werr = NULL;
+      if (fs_write_file_atomic(path, out, strlen(out), &werr) != 0) {
+        fprintf(stderr, "pooria fmt: cannot write '%s': %s\n", path,
+                werr ? werr : "write failed");
+        free(werr);
         free(out);
         source_free(s);
         (*errors)++;
         return 0;
       }
-      fwrite(out, 1, strlen(out), f);
-      fclose(f);
     }
   }
   free(out);
@@ -693,17 +694,39 @@ static int fmt_one(const char *path, int check, int *changed, int *errors) {
   return 1;
 }
 
-/* Recursively collect "*.por" under dir (hidden entries skipped). */
-static void walk_dir(const char *dir, char ***files, int *n, int *cap) {
+static int cmp_str(const void *a, const void *b) {
+  return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/* Recursively collect "*.por" under dir (hidden entries skipped, symbolic
+ * links never followed: no traversal outside the requested tree and no
+ * symlink cycles). Returns the number of directories that could not be
+ * read (reported explicitly, never silently). */
+static int walk_dir(const char *dir, int depth, char ***files, int *n,
+                    int *cap) {
+  if (depth > 64) {
+    fprintf(stderr, "pooria fmt: directory depth limit reached at '%s'\n",
+            dir);
+    return 1;
+  }
   DIR *d = opendir(dir);
-  if (!d) return;
+  if (!d) {
+    fprintf(stderr, "pooria fmt: cannot read directory '%s': %s\n", dir,
+            strerror(errno));
+    return 1;
+  }
+  int errs = 0;
   struct dirent *e;
   while ((e = readdir(d)) != NULL) {
     if (e->d_name[0] == '.') continue;
     char *full = fs_join(dir, e->d_name);
     if (!full) continue;
+    if (fs_is_symlink(full)) {
+      free(full); /* never follow symlinks */
+      continue;
+    }
     if (fs_is_dir(full)) {
-      walk_dir(full, files, n, cap);
+      errs += walk_dir(full, depth + 1, files, n, cap);
       free(full);
       continue;
     }
@@ -719,14 +742,24 @@ static void walk_dir(const char *dir, char ***files, int *n, int *cap) {
     }
   }
   closedir(d);
+  return errs;
 }
 
 int por_fmt_main(char **paths, int npaths, int check) {
   char **files = NULL;
   int nfiles = 0, cap = 0;
+  int errors = 0;
   for (int i = 0; i < npaths; i++) {
+    if (fs_is_symlink(paths[i])) {
+      /* Formatting through a symlink could rewrite files outside the
+       * requested tree (and an atomic replace would destroy the link). */
+      fprintf(stderr, "pooria fmt: refusing to format symlink '%s'\n",
+              paths[i]);
+      errors++;
+      continue;
+    }
     if (fs_is_dir(paths[i])) {
-      walk_dir(paths[i], &files, &nfiles, &cap);
+      errors += walk_dir(paths[i], 0, &files, &nfiles, &cap);
     } else {
       if (nfiles == cap) {
         cap = cap ? cap * 2 : 16;
@@ -740,7 +773,18 @@ int por_fmt_main(char **paths, int npaths, int check) {
     free(files);
     return 2;
   }
-  int changed = 0, errors = 0;
+  /* deterministic order; drop duplicate inputs */
+  qsort(files, (size_t)nfiles, sizeof(char *), cmp_str);
+  int w = 0;
+  for (int i = 0; i < nfiles; i++) {
+    if (w > 0 && strcmp(files[w - 1], files[i]) == 0) {
+      free(files[i]);
+      continue;
+    }
+    files[w++] = files[i];
+  }
+  nfiles = w;
+  int changed = 0;
   for (int i = 0; i < nfiles; i++) {
     fmt_one(files[i], check, &changed, &errors);
     free(files[i]);

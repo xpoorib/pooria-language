@@ -311,3 +311,189 @@ CI 7/7 (run 49503495775) · `make` 0 warnings.
   and updated (fix list + evidence table).
 - Next: native `.i` tag audit → generics/traits (plan Phase 3) →
   stdlib exposure (JSON/hashing) → networking/DB foundations.
+
+---
+
+## Session log — 2026-12-13 (audit milestones 2–3 + framework readiness)
+
+Two stacked prompts active: (A) autonomous repo-wide audit & hardening
+(milestones 1–9), (B) POORIA Framework Readiness Upgrade. Baseline
+(recorded earlier this session) @`5d27250`: unit 506/0 · integration
+49/49 · spec 66/66 · 0 warnings. PR #14 (Phase 0–1 + type-safety) was
+owner-merged; `origin/main` = `7b1434a` (root-commit rewrite, tree
+identical to `5d27250`). Work continues on
+`arena/e7904d41-pooria-language` only; I never merge.
+
+Milestones completed this session (each: full `make test` + `make
+test-asan` green before commit/push):
+
+1. **M2 security fixes — `e139090`** (audit findings A–D):
+   symlink-safe fs traversal (`fs_is_symlink`/lstat, regular-file
+   bounded reads, atomic fmt writes, bounded pbc reads with
+   `POR_PBC_MAX_FILE`, hardened `por test` discovery/dedup).
+   unit 506 → 520; integration 49 → 64.
+
+2. **JSON module — `3f28f31`** (framework readiness): `lib/JSON.por`
+   (parse/stringify/stringify_pretty/valid) over fuzz-tested `json.c`;
+   spec §5.5 dynamic index-read on `Any` (index-ASSIGN through `Any`
+   still a compile error) + §12.7 `expect_list`/`expect_map` + §12.8.
+   unit → 523; integration → 67.
+
+3. **Networking — `496ae73`**: `src/net.c` blocking TCP (POSIX +
+   winsock, select-based timeouts, OS-validated handles — fixed an
+   fd_set overflow crash found by the new loopback test) exposed as
+   `Net.`; HTTP client `http_request_mem` (curl argv transport,
+   scheme allow-list http/https/file — audit §6 path-treatment fix)
+   exposed as `HTTP.`; spec §12.9. unit → 542 (pthread echo loopback);
+   integration → 70.
+
+4. **Files expansion — `6c00f3b`** (spec §12.5): size, mtime, copy
+   (streamed+atomic), move, rmdir, remove_all, join, normalize
+   (lexical, unit-tested edges), temp_file/temp_dir, cwd, is_symlink,
+   env/set_env/env_or. unit → 554; integration → 71.
+
+5. **Framework-readiness PoC — `47ea7cf`**:
+   `examples/framework-readiness/` — config (file+env precedence),
+   router (`:param` + query), middleware onion (logging + headers),
+   JSON handlers, sequential HTTP server in pure POORIA; plus
+   `Conversion.expect_func` (spec §12.7). Live-verified: 200/201/400/
+   404/405, middleware header, module state across requests.
+   integration → 80 (poc-* curl cases); examples → 15 (type-checks
+   all five files).
+
+Language findings recorded (not yet filed as issues): multi-line
+function parameter lists do not parse (single-line signatures);
+`else` + newline + `if` parses as an else-if chain (one `end`).
+
+- **Next actions**: `por lint`/`por doc`/`por clean` real
+  implementations (audit §5 CLI truthfulness) → root `SECURITY.md`
+  threat model → docs suite (`FRAMEWORK_READINESS_AUDIT`,
+  `FRAMEWORK_COMPATIBILITY`, CHANGELOG, STATUS, NETWORKING,
+  ASYNC_RUNTIME, FILESYSTEM, JSON, DATABASE_CONNECTIVITY,
+  DEVELOPER_TOOLING) → DB foundation decision (no system SQLite in
+  this sandbox; vendored amalgamation vs documented-blocked) → audit
+  milestones 4–9 (pkg zip e2e, registry/semver, Win/macOS HTTP, CI
+  gates) → open a new PR (never merge it).
+
+### Addendum — CLI milestone (`bbcdba4`)
+
+- **`por lint`/`por doc`/`por clean` are now real** (audit O-2): lint =
+  compiler diagnostics + CRLF/trailing-ws/tabs + `por fmt` drift
+  (exit 0/1/2); doc = signature-level Markdown (module comments,
+  imports, function/native/type + attached comments, stdout or `-o`);
+  clean = recursive `*.pbc` removal only (symlinks not followed).
+  `dbg`/`lsp` remain honest stubs (single-LS rule).
+- ASan caught a heap-buffer-overflow in `por doc`'s line splitter
+  (missing NUL terminator after `por_alloc`/malloc) — fixed in the
+  same commit; re-verified green.
+- Integration 80 → **88**; STATUS.md + IMPLEMENTATION_STATUS.md rows
+  synced (JSON/env/paths/networking/lint/doc/clean no longer listed
+  as gaps).
+- **Suite @`bbcdba4`**: make test rc=0 — unit 554/0 · pkg 149/0 ·
+  integration 88/88 · package 69/69 · examples 15/15 · spec 66/66 ·
+  fuzz 7/7; make test-asan rc=0 (leaks on); 0 build warnings.
+- **Next**: root `SECURITY.md` (threat model from audit evidence) →
+  docs suite (FRAMEWORK_READINESS_AUDIT, FRAMEWORK_COMPATIBILITY,
+  CHANGELOG, STATUS polish, NETWORKING/ASYNC_RUNTIME/FILESYSTEM/
+  JSON/DATABASE_CONNECTIVITY/DEVELOPER_TOOLING) → DB decision (no
+  system SQLite here; vendored amalgamation vs documented-blocked) →
+  audit M4 package/zip e2e + registry/semver → M5 remaining CLI
+  (`por lsp` reuse, `por dbg` minimal) → M6 VS Code → M7 docs sync →
+  M8 platform/fuzz/CI gates → M9 final report. Open a PR for this
+  batch; owner merges.
+
+### Addendum — PR #15 CI green on all seven platforms (`add088a`)
+
+CI on PR #15 was red on Windows/macOS across several commits. Raw job
+logs redirect to an unreachable blob host, so the debugging channel
+was **check-run annotations**
+(`gh api repos/xpoorib/pooria-language/commits/<sha>/check-runs`,
+then `.../check-runs/<id>/annotations`; failing step names from
+`.../actions/jobs/<jobId>`). GitHub caps annotations at **10 per
+step**, so `ci.yml` suite wrappers now emit only `tail -n 8` of each
+`suite.out` — the head of the log was all build noise. Fixes pushed
+along the way:
+
+- `1e9e107` — wrapped Windows Build + macOS Build/Tests steps with the
+  established `::error::` pattern; previously their failures were
+  invisible.
+- `8b9e934` — Windows build: `fsync`/`fchmod` (M2 atomic write in
+  `fs.c`) do not exist on MSYS2 UCRT; `portable.h` `_WIN32` maps
+  `fsync → _commit`, `fchmod → no-op`.
+- `ec1aaba` — macOS `-Wstring-concatenation` at `tests/unit.c:362`:
+  two `sema_ok` cases glued by a missing comma (load-bearing — the
+  second referenced the first's `a`); split into two self-contained
+  cases (unit 554 → **555**). Same commit: unbuffered stdout and a
+  `RUN()` marker per test so a platform failure names its test in the
+  annotations.
+- `ef6601c` — **real Windows bug**: `fs_normalize`'s `_WIN32`
+  backslash-folding loop copied `len` bytes but no NUL (`por_alloc`
+  is malloc), so results carried stack garbage (`'/' → '/uter'`,
+  `'a/./b' → 'a/bt'`) — 10 failing checks. The POSIX `memcpy(path,
+  len + 1)` branch was fine, which is why Linux never saw it.
+- `add088a` — **macOS false failure**: BSD `wc -l` pads with spaces,
+  so `[ "$nleft" = "1" ]` compared `'       1'` against `'1'` and
+  reported `fmt-atomic-readonly: leftover files (1)` while the
+  directory was correct. Stripped with `tr -d " "` (the suite's only
+  unstripped `wc -l`).
+- Two further macOS attempts failed with GitHub infrastructure errors
+  (`The job was not acquired by Runner of type hosted even after
+  multiple attempts`), resolved by `gh run rerun --failed`.
+
+**Suite-runner note**: `sh tests/integration.sh` runs under **dash**
+here, whose `printf` lacks `\xHH`, so the two `Ã©`
+expectations mismatch. The Makefile and CI both use **bash** — always
+run the integration suite with `bash`.
+
+- **CI @`add088a`: all 7 checks pass** — Ubuntu gcc, Ubuntu Clang,
+  Windows MSYS2 UCRT64, macOS, ASan/UBSan+leaks, libFuzzer, VS Code
+  (run `49644799718`).
+- **Local gates @`add088a`**: `make test` rc=0 — unit **555/0** ·
+  pkg **149/0** · integration **88/88** (bash) · package **69/69** ·
+  examples **15/15** · spec **66/66** · fuzz 7/7; `make test-asan`
+  rc=0 (leaks on); 0 build warnings.
+- **Next**: root `SECURITY.md` → docs suite (FRAMEWORK_READINESS_AUDIT,
+  FRAMEWORK_COMPATIBILITY, CHANGELOG, STATUS, JSON/NETWORKING/
+  FILESYSTEM/ASYNC_RUNTIME/DATABASE_CONNECTIVITY/DEVELOPER_TOOLING)
+  → DB decision (no system SQLite here; vendored amalgamation vs
+  documented-blocked) → audit M4 remainder (pkg zip e2e,
+  registry/semver, Win/macOS HTTP) → M3 type/VM/GC audit → final
+  reports. PR #15 stays open; owner merges.
+
+### Addendum — docs suite shipped (`8b6e85a`…`5ce21d6`)
+
+- **`SECURITY.md`** (`8b6e85a`): threat model, evidence-linked
+  enforced properties (bytecode validation, hardening tests, atomic
+  writes, zip rules, scheme-allowlisted shell-free curl, lockfile
+  SHA-256, no exec native), explicit non-claims (`por run` not a
+  sandbox, F-9, no signing, fuzz gaps, ASCII Content-Length),
+  platform policy, verification commands.
+- **`docs/FRAMEWORK_READINESS_AUDIT.md`** (`54b8a1f`): 32
+  subsystems classified (Implemented/Partial/Missing/Experimental)
+  with named sources and tests; historical audits labeled.
+- **`docs/FRAMEWORK_COMPATIBILITY.md`** (`88fa739`): 15
+  capabilities — API, location, status, coverage, limits, example.
+  **All 15 examples `por check`-verified against the built binary;
+  14 executed** (outputs recorded in the doc).
+- **`CHANGELOG.md`** (`4c9ec49`): Keep-a-Changelog Unreleased section
+  scoped to PR #15 with commit hashes and exact suite counts; no
+  releases, pre-1.0 policy stated.
+- **Subsystem guides** (`5ce21d6`): `docs/JSON.md`,
+  `FILESYSTEM.md`, `NETWORKING.md`, `DEVELOPER_TOOLING.md` (claims
+  probed against the binary: JSON error text/pretty shape, package
+  commands are TOP-LEVEL `por init/install/…`, `dis`/`repl` rows),
+  honest `ASYNC_RUNTIME.md` (staged) and `DATABASE_CONNECTIVITY.md`.
+  README Documentation section links all of the above.
+- **DB decision recorded**: **documented-blocked** — no driver, no
+  support claim; vendored amalgamation is the recorded reopen path
+  (`docs/DATABASE_CONNECTIVITY.md`).
+- **Stale-claim sweep**: ROADMAP tool table had `por fmt`/`por test`
+  as planned and networking as planned — now shipped rows with
+  evidence; new rows for JSON/Files/Conversion and lint/doc/clean.
+  STATUS: stdlib row covers 10 modules, front-end evidence updated
+  to the 555-check suite, limitation bullet no longer calls the
+  real lint/doc/clean stubs, release-engineering row acknowledges
+  CHANGELOG.
+- **Next**: audit M4 remainder (pkg zip e2e, registry/semver,
+  Win/macOS HTTP), M3 type/VM/GC audit, final reports; then the
+  mission's closing summary. PR #15 stays open; owner merges.

@@ -16,6 +16,11 @@
 #include <unistd.h>
 
 #include "portable.h"
+#include "json.h"
+#include "fs.h"
+#include "net.h"
+#include <errno.h>
+#include "http.h"
 
 /* ---- small helpers ---------------------------------------------------- */
 
@@ -884,11 +889,679 @@ static Value n_expect_text(VM *vm, Value *args, int argc) {
   return val_nil();
 }
 
+static Value n_expect_list(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (arg_is(args, argc, 0, OBJ_LIST)) return args[0];
+  vm_raise_msg(vm, "fault", "expected List, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+static Value n_expect_func(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag == VAL_OBJ &&
+      (args[0].o->kind == OBJ_CLOSURE || args[0].o->kind == OBJ_NATIVE))
+    return args[0];
+  vm_raise_msg(vm, "fault", "expected Func, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+static Value n_expect_map(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (arg_is(args, argc, 0, OBJ_MAP)) return args[0];
+  vm_raise_msg(vm, "fault", "expected Map, got %s",
+               vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+/* ---- JSON module (spec 12.8) ------------------------------------------ */
+
+#define POR_JSON_MAX_DEPTH 64
+
+/* Json DOM -> POORIA value. Containers already created are rooted by the
+ * caller (vm_push); each child is rooted before it is inserted because
+ * insertion may allocate and trigger a collection. */
+static Value json_to_value(VM *vm, const Json *j, int depth) {
+  if (depth > POR_JSON_MAX_DEPTH) return val_nil(); /* parser caps at 64 */
+  switch (j->kind) {
+    case JSON_NULL:
+      return val_nil();
+    case JSON_BOOL:
+      return val_bool(j->u.b);
+    case JSON_NUM: {
+      double n = j->u.num;
+      if (n == (double)(long long)n && n >= -9.0e15 && n <= 9.0e15)
+        return val_int((long long)n); /* integral numbers are Int */
+      return val_num(n);
+    }
+    case JSON_STR: {
+      const char *t = j->u.str ? j->u.str : "";
+      return val_obj(str_new(vm, t, (int)strlen(t)));
+    }
+    case JSON_ARR: {
+      List *l = list_new(vm, j->u.arr.len);
+      vm_push(vm, val_obj(l));
+      for (int i = 0; i < j->u.arr.len; i++) {
+        Value v = json_to_value(vm, j->u.arr.items[i], depth + 1);
+        vm_push(vm, v);
+        list_push_value(vm, l, v);
+        vm_pop(vm);
+      }
+      vm_pop(vm);
+      return val_obj(l);
+    }
+    case JSON_OBJ: {
+      Map *m = map_new(vm, j->u.obj.len);
+      vm_push(vm, val_obj(m));
+      for (int i = 0; i < j->u.obj.len; i++) {
+        Value k = val_obj(
+            str_new(vm, j->u.obj.keys[i], (int)strlen(j->u.obj.keys[i])));
+        vm_push(vm, k);
+        Value v = json_to_value(vm, j->u.obj.vals[i], depth + 1);
+        vm_push(vm, v);
+        map_set(vm, m, k, v);
+        vm_pop(vm);
+        vm_pop(vm);
+      }
+      vm_pop(vm);
+      return val_obj(m);
+    }
+  }
+  return val_nil();
+}
+
+/* POORIA value -> Json DOM (plain malloc, no GC interaction). Returns
+ * NULL with *ok = 0 for values JSON cannot represent (functions, errors,
+ * modules, iterators) or when the depth limit is exceeded (cyclic or
+ * absurdly nested structures). */
+static Json *value_to_json(VM *vm, Value v, int depth, int *ok) {
+  if (depth > POR_JSON_MAX_DEPTH) {
+    *ok = 0;
+    return NULL;
+  }
+  switch (v.tag) {
+    case VAL_NIL: return json_new(JSON_NULL);
+    case VAL_BOOL: return json_bool(v.b);
+    case VAL_INT: return json_num((double)v.i);
+    case VAL_NUM: return json_num(v.n);
+    case VAL_OBJ: break;
+    default: *ok = 0; return NULL;
+  }
+  switch (v.o->kind) {
+    case OBJ_STR:
+      return json_str(((Str *)v.o)->bytes);
+    case OBJ_LIST: {
+      List *l = (List *)v.o;
+      Json *arr = json_arr();
+      for (int i = 0; i < l->len; i++) {
+        Json *e = value_to_json(vm, l->items[i], depth + 1, ok);
+        if (!*ok) { json_free(arr); return NULL; }
+        json_arr_push(arr, e);
+      }
+      return arr;
+    }
+    case OBJ_MAP: {
+      Map *m = (Map *)v.o;
+      Json *o = json_obj();
+      char kbuf[80];
+      for (int i = 0; i < m->cap; i++) {
+        if (m->state[i] != 1) continue;
+        Value kv = m->keys[i];
+        const char *k = NULL;
+        switch (kv.tag) {
+          case VAL_OBJ:
+            if (kv.o->kind == OBJ_STR) k = ((Str *)kv.o)->bytes;
+            break;
+          case VAL_INT:
+            snprintf(kbuf, sizeof kbuf, "%lld", (long long)kv.i);
+            k = kbuf;
+            break;
+          case VAL_BOOL: k = kv.b ? "true" : "false"; break;
+          case VAL_NIL: k = "null"; break;
+          case VAL_NUM:
+            if (kv.n == (double)(long long)kv.n &&
+                kv.n >= -9.0e15 && kv.n <= 9.0e15)
+              snprintf(kbuf, sizeof kbuf, "%lld", (long long)kv.n);
+            else
+              snprintf(kbuf, sizeof kbuf, "%.17g", kv.n);
+            k = kbuf;
+            break;
+          default: break;
+        }
+        if (!k) { json_free(o); *ok = 0; return NULL; }
+        Json *e = value_to_json(vm, m->vals[i], depth + 1, ok);
+        if (!*ok) { json_free(o); return NULL; }
+        json_obj_set(o, k, e);
+      }
+      return o;
+    }
+    case OBJ_REC: {
+      Rec *r = (Rec *)v.o;
+      RecordDef *rd = &vm->im->records[r->rec_idx];
+      Json *o = json_obj();
+      for (int i = 0; i < rd->nfields; i++) {
+        Json *e = value_to_json(vm, r->fields[i], depth + 1, ok);
+        if (!*ok) { json_free(o); return NULL; }
+        json_obj_set(o, rd->field_names[i], e);
+      }
+      return o;
+    }
+    default:
+      *ok = 0; return NULL; /* Func / Error / Module / Iterator / Native */
+  }
+}
+
+static Value n_json_parse(VM *vm, Value *args, int argc) {
+  if (!arg_is(args, argc, 0, OBJ_STR)) {
+    bad_arg(vm, "JSON.parse", 0, "Text");
+    return val_nil();
+  }
+  Str *s = (Str *)args[0].o;
+  char err[160];
+  Json *j = json_parse(s->bytes, (size_t)s->len, err, sizeof err);
+  if (!j) {
+    vm_raise_msg(vm, "json", "JSON.parse: %s", err);
+    return val_nil();
+  }
+  Value v = json_to_value(vm, j, 0);
+  json_free(j);
+  return v;
+}
+
+static Value json_stringify_impl(VM *vm, Value *args, int pretty) {
+  int ok = 1;
+  Json *j = value_to_json(vm, args[0], 0, &ok);
+  if (!ok || !j) {
+    vm_raise_msg(vm, "json",
+                 "JSON.stringify: value is not JSON-serializable "
+                 "(function/error/module, or nested deeper than %d)",
+                 POR_JSON_MAX_DEPTH);
+    return val_nil();
+  }
+  char *text = json_dump(j, pretty);
+  json_free(j);
+  if (!text) {
+    vm_raise_msg(vm, "json", "JSON.stringify: out of memory");
+    return val_nil();
+  }
+  if (pretty) { /* json_dump ends pretty output with a file-style newline */
+    size_t L = strlen(text);
+    if (L > 0 && text[L - 1] == '\n') text[L - 1] = 0;
+  }
+  Value out = val_obj(str_new(vm, text, (int)strlen(text)));
+  free(text);
+  return out;
+}
+
+static Value n_json_stringify(VM *vm, Value *args, int argc) {
+  (void)argc;
+  return json_stringify_impl(vm, args, 0);
+}
+
+static Value n_json_stringify_pretty(VM *vm, Value *args, int argc) {
+  (void)argc;
+  return json_stringify_impl(vm, args, 1);
+}
+
+static Value n_json_valid(VM *vm, Value *args, int argc) {
+  if (!arg_is(args, argc, 0, OBJ_STR)) {
+    bad_arg(vm, "JSON.valid", 0, "Text");
+    return val_nil();
+  }
+  Str *s = (Str *)args[0].o;
+  char err[160];
+  Json *j = json_parse(s->bytes, (size_t)s->len, err, sizeof err);
+  if (!j) return val_bool(0);
+  json_free(j);
+  return val_bool(1);
+}
+
 static Value n_expect_bool(VM *vm, Value *args, int argc) {
   (void)argc;
   if (args[0].tag == VAL_BOOL) return args[0];
   vm_raise_msg(vm, "fault", "expected Bool, got %s",
                vm_type_name(vm, args[0]));
+  return val_nil();
+}
+
+
+/* --------------------------------------------------------------------
+ * Net (spec 12.9): blocking TCP sockets. Handles are Int descriptors;
+ * errors raise catchable faults with kind "net".
+ * ------------------------------------------------------------------ */
+static Value n_tcp_listen(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "tcp_listen", 0, "Text"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 0 || args[1].i > 65535) {
+    bad_arg(vm, "tcp_listen", 1, "Int in 0..65535"); return val_nil();
+  }
+  if (args[2].tag != VAL_INT || args[2].i < 0) {
+    bad_arg(vm, "tcp_listen", 2, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  int h = por_tcp_listen(((Str *)args[0].o)->bytes, (int)args[1].i,
+                         (int)args[2].i, err, sizeof err);
+  if (h < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "listen failed");
+    return val_nil();
+  }
+  return val_int(h);
+}
+
+static Value n_tcp_connect(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "tcp_connect", 0, "Text"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 1 || args[1].i > 65535) {
+    bad_arg(vm, "tcp_connect", 1, "Int in 1..65535"); return val_nil();
+  }
+  if (args[2].tag != VAL_INT || args[2].i < 0) {
+    bad_arg(vm, "tcp_connect", 2, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  int h = por_tcp_connect(((Str *)args[0].o)->bytes, (int)args[1].i,
+                          (int)args[2].i, err, sizeof err);
+  if (h < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "connect failed");
+    return val_nil();
+  }
+  return val_int(h);
+}
+
+static Value n_tcp_accept(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_accept", 0, "Int socket handle"); return val_nil();
+  }
+  if (args[1].tag != VAL_INT || args[1].i < 0) {
+    bad_arg(vm, "tcp_accept", 1, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  int h = por_tcp_accept((int)args[0].i, (int)args[1].i, err, sizeof err);
+  if (h < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "accept failed");
+    return val_nil();
+  }
+  return val_int(h);
+}
+
+static Value n_tcp_send(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_send", 0, "Int socket handle"); return val_nil();
+  }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "tcp_send", 1, "Text"); return val_nil(); }
+  Str *data = (Str *)args[1].o;
+  char err[256];
+  long n = por_tcp_send((int)args[0].i, data->bytes, (size_t)data->len,
+                        err, sizeof err);
+  if (n < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "send failed");
+    return val_nil();
+  }
+  return val_int(n);
+}
+
+static Value n_tcp_recv(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_recv", 0, "Int socket handle"); return val_nil();
+  }
+  if (args[1].tag != VAL_INT || args[1].i < 1 || args[1].i > 16777216) {
+    bad_arg(vm, "tcp_recv", 1, "Int in 1..16777216"); return val_nil();
+  }
+  if (args[2].tag != VAL_INT || args[2].i < 0) {
+    bad_arg(vm, "tcp_recv", 2, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  size_t n = 0;
+  char *buf = por_tcp_recv((int)args[0].i, (size_t)args[1].i, (int)args[2].i,
+                           &n, err, sizeof err);
+  if (!buf) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "recv failed");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, buf, (int)n));
+  free(buf);
+  return v;
+}
+
+static Value n_tcp_close(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_close", 0, "Int socket handle"); return val_nil();
+  }
+  char err[256];
+  if (por_tcp_close((int)args[0].i, err, sizeof err) != 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "close failed");
+    return val_nil();
+  }
+  return val_bool(1);
+}
+
+static Value n_tcp_set_timeout(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_set_timeout", 0, "Int socket handle"); return val_nil();
+  }
+  if (args[1].tag != VAL_INT || args[1].i < 0) {
+    bad_arg(vm, "tcp_set_timeout", 1, "Int >= 0"); return val_nil();
+  }
+  char err[256];
+  if (por_tcp_set_timeout((int)args[0].i, (int)args[1].i, err, sizeof err) != 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "setsockopt failed");
+    return val_nil();
+  }
+  return val_bool(1);
+}
+
+static Value n_tcp_local_port(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (args[0].tag != VAL_INT || args[0].i <= 0) {
+    bad_arg(vm, "tcp_local_port", 0, "Int socket handle"); return val_nil();
+  }
+  char err[256];
+  int port = por_tcp_local_port((int)args[0].i, err, sizeof err);
+  if (port < 0) {
+    vm_raise_msg(vm, "net", "%s", err[0] ? err : "getsockname failed");
+    return val_nil();
+  }
+  return val_int(port);
+}
+
+/* --------------------------------------------------------------------
+ * HTTP client (spec 12.9). Returns Map with "status" (Int), "body"
+ * (Text) and "headers" (Map[Text,Text], names lowercased). Errors
+ * raise catchable faults with kind "http".
+ * ------------------------------------------------------------------ */
+static Value n_http_request(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "http_request", 0, "Text method"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "http_request", 1, "Text url"); return val_nil(); }
+  if (!arg_is(args, argc, 2, OBJ_MAP)) { bad_arg(vm, "http_request", 2, "Map"); return val_nil(); }
+  if (!arg_is(args, argc, 3, OBJ_STR)) { bad_arg(vm, "http_request", 3, "Text body"); return val_nil(); }
+  if (args[4].tag != VAL_INT || args[4].i < 0) {
+    bad_arg(vm, "http_request", 4, "Int >= 0"); return val_nil();
+  }
+  Map *hm = (Map *)args[2].o;
+  if (hm->len > 32) {
+    vm_raise_msg(vm, "http", "too many headers (max 32)");
+    return val_nil();
+  }
+  const char **ha = NULL;
+  int nh = 0;
+  if (hm->len > 0) {
+    ha = por_alloc((size_t)hm->len * 2 * sizeof(char *));
+    for (int i = 0; i < hm->cap; i++) {
+      if (hm->state[i] != 1) continue;
+      if (!is_obj(hm->keys[i], OBJ_STR) || !is_obj(hm->vals[i], OBJ_STR)) {
+        free(ha);
+        vm_raise_msg(vm, "http", "header names and values must be Text");
+        return val_nil();
+      }
+      ha[2 * nh] = ((Str *)hm->keys[i].o)->bytes;
+      ha[2 * nh + 1] = ((Str *)hm->vals[i].o)->bytes;
+      nh++;
+    }
+  }
+  HttpOpts o;
+  o.timeout_s = (int)((args[4].i + 999) / 1000); /* 0 = library default */
+  o.max_bytes = 0;
+  char err[512];
+  int status = 0;
+  char *hdrs = NULL;
+  uint8_t *body = NULL;
+  size_t blen = 0;
+  int rc = http_request_mem(((Str *)args[0].o)->bytes, ((Str *)args[1].o)->bytes,
+                            ha, nh, ((Str *)args[3].o)->bytes,
+                            (size_t)((Str *)args[3].o)->len, &o, &status,
+                            &hdrs, &body, &blen, err, sizeof err);
+  free(ha);
+  if (rc != 0) {
+    free(hdrs);
+    vm_raise_msg(vm, "http", "%s", err[0] ? err : "request failed");
+    return val_nil();
+  }
+
+  /* response map: status, body, headers */
+  Value resp = val_obj(map_new(vm, 3));
+  vm_push(vm, resp);
+  {
+    Value k = val_obj(str_new(vm, "status", 6));
+    vm_push(vm, k);
+    map_set(vm, (Map *)resp.o, k, val_int(status));
+    (void)vm_pop(vm);
+  }
+  {
+    Value k = val_obj(str_new(vm, "body", 4));
+    vm_push(vm, k);
+    Value v = val_obj(str_new(vm, (const char *)body, (int)blen));
+    vm_push(vm, v);
+    map_set(vm, (Map *)resp.o, k, v);
+    (void)vm_pop(vm);
+    (void)vm_pop(vm);
+  }
+  free(body);
+  {
+    Value k = val_obj(str_new(vm, "headers", 7));
+    vm_push(vm, k);
+    Value hmap = val_obj(map_new(vm, 8));
+    vm_push(vm, hmap);
+    if (hdrs) {
+      const char *line = hdrs;
+      while (*line) {
+        const char *nl = strchr(line, '\n');
+        size_t L = nl ? (size_t)(nl - line) : strlen(line);
+        if (L && line[L - 1] == '\r') L--;
+        char *colon = L ? (char *)memchr(line, ':', L) : NULL;
+        if (colon && colon > line && (size_t)(colon - line) < 128) {
+          size_t kn = (size_t)(colon - line);
+          const char *vs = colon + 1;
+          size_t vl = L - kn - 1;
+          while (vl && (*vs == ' ' || *vs == '\t')) { vs++; vl--; }
+          while (vl && (vs[vl - 1] == ' ' || vs[vl - 1] == '\t')) vl--;
+          char kbuf[128];
+          for (size_t i = 0; i < kn; i++) {
+            char ch = line[i];
+            kbuf[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
+          }
+          Value hk = val_obj(str_new(vm, kbuf, (int)kn));
+          vm_push(vm, hk);
+          Value hv = val_obj(str_new(vm, vs, (int)vl));
+          vm_push(vm, hv);
+          map_set(vm, (Map *)hmap.o, hk, hv);
+          (void)vm_pop(vm);
+          (void)vm_pop(vm);
+        }
+        if (!nl) break;
+        line = nl + 1;
+      }
+    }
+    map_set(vm, (Map *)resp.o, k, hmap);
+    (void)vm_pop(vm);
+    (void)vm_pop(vm);
+  }
+  free(hdrs);
+  (void)vm_pop(vm);
+  return resp;
+}
+
+
+/* --------------------------------------------------------------------
+ * Files expansion (spec 12.5): metadata, copy/move, paths, temp, cwd,
+ * environment. Errors raise catchable faults with kind "fs".
+ * ------------------------------------------------------------------ */
+static void fs_fault(VM *vm, const char *what, const char *path,
+                     const char *detail) {
+  if (detail && *detail)
+    vm_raise_msg(vm, "fs", "%s '%s': %s", what, path ? path : "", detail);
+  else
+    vm_raise_msg(vm, "fs", "%s '%s'", what, path ? path : "");
+}
+
+static Value n_fs_size(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_size", 0, "Text"); return val_nil(); }
+  const char *path = ((Str *)args[0].o)->bytes;
+  long sz = fs_file_size(path);
+  if (sz < 0) {
+    if (!fs_exists(path)) fs_fault(vm, "cannot stat", path, "no such file");
+    else fs_fault(vm, "cannot stat", path, "not a regular file");
+    return val_nil();
+  }
+  return val_int(sz);
+}
+
+static Value n_fs_mtime(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_mtime", 0, "Text"); return val_nil(); }
+  const char *path = ((Str *)args[0].o)->bytes;
+  long long t = fs_mtime(path);
+  if (t < 0) {
+    fs_fault(vm, "cannot stat", path, "no such file");
+    return val_nil();
+  }
+  return val_int(t);
+}
+
+static Value n_fs_copy(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_copy", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_copy", 1, "Text"); return val_nil(); }
+  char *err = NULL;
+  if (fs_copy(((Str *)args[0].o)->bytes, ((Str *)args[1].o)->bytes, &err) != 0) {
+    fs_fault(vm, "cannot copy", ((Str *)args[0].o)->bytes, err ? err : "unknown");
+    free(err);
+    return val_nil();
+  }
+  free(err);
+  return val_nil();
+}
+
+static Value n_fs_move(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_move", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_move", 1, "Text"); return val_nil(); }
+  const char *from = ((Str *)args[0].o)->bytes;
+  const char *to = ((Str *)args[1].o)->bytes;
+  if (fs_rename(from, to) != 0) {
+    fs_fault(vm, "cannot move", from, strerror(errno));
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_fs_rmdir(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_rmdir", 0, "Text"); return val_nil(); }
+  char *err = NULL;
+  if (fs_rmdir(((Str *)args[0].o)->bytes, &err) != 0) {
+    fs_fault(vm, "cannot remove directory", ((Str *)args[0].o)->bytes,
+             err ? err : "unknown");
+    free(err);
+    return val_nil();
+  }
+  free(err);
+  return val_nil();
+}
+
+static Value n_fs_remove_all(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_remove_all", 0, "Text"); return val_nil(); }
+  const char *path = ((Str *)args[0].o)->bytes;
+  if (fs_rm_rf(path) != 0) {
+    fs_fault(vm, "cannot remove", path, strerror(errno));
+    return val_nil();
+  }
+  return val_nil();
+}
+
+static Value n_fs_join(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_join", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_join", 1, "Text"); return val_nil(); }
+  char *j = fs_join(((Str *)args[0].o)->bytes, ((Str *)args[1].o)->bytes);
+  Value v = val_obj(str_new(vm, j, (int)strlen(j)));
+  free(j);
+  return v;
+}
+
+static Value n_fs_normalize(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_normalize", 0, "Text"); return val_nil(); }
+  char *p = fs_normalize(((Str *)args[0].o)->bytes);
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_temp_file(VM *vm, Value *args, int argc) {
+  (void)vm; (void)args; (void)argc;
+  char *p = fs_temp_file();
+  if (!p) {
+    vm_raise_msg(vm, "fs", "cannot create temp file");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_temp_dir(VM *vm, Value *args, int argc) {
+  (void)vm; (void)args; (void)argc;
+  char *p = fs_temp_dir();
+  if (!p) {
+    vm_raise_msg(vm, "fs", "cannot create temp directory");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_cwd(VM *vm, Value *args, int argc) {
+  (void)vm; (void)args; (void)argc;
+  char *p = fs_cwd();
+  if (!p) {
+    vm_raise_msg(vm, "fs", "cannot read working directory");
+    return val_nil();
+  }
+  Value v = val_obj(str_new(vm, p, (int)strlen(p)));
+  free(p);
+  return v;
+}
+
+static Value n_fs_is_symlink(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_is_symlink", 0, "Text"); return val_nil(); }
+  return val_bool(fs_is_symlink(((Str *)args[0].o)->bytes));
+}
+
+static Value n_fs_env_get(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_env_get", 0, "Text"); return val_nil(); }
+  const char *name = ((Str *)args[0].o)->bytes;
+  const char *v = getenv(name);
+  return val_obj(str_new(vm, v ? v : "", v ? (int)strlen(v) : 0));
+}
+
+static Value n_fs_env_set(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_env_set", 0, "Text"); return val_nil(); }
+  if (!arg_is(args, argc, 1, OBJ_STR)) { bad_arg(vm, "fs_env_set", 1, "Text"); return val_nil(); }
+  const char *name = ((Str *)args[0].o)->bytes;
+  const char *val = ((Str *)args[1].o)->bytes;
+  if (!strchr(name, '=')) {
+#ifdef _WIN32
+    if (_putenv_s(name, val) != 0)
+#else
+    if (setenv(name, val, 1) != 0)
+#endif
+    {
+      fs_fault(vm, "cannot set environment variable", name, strerror(errno));
+      return val_nil();
+    }
+  }
   return val_nil();
 }
 
@@ -905,6 +1578,24 @@ static const NativeEntry TABLE[] = {
   /* conversion (spec 12.7) */
   {"expect_int", n_expect_int, 1}, {"expect_num", n_expect_num, 1},
   {"expect_text", n_expect_text, 1}, {"expect_bool", n_expect_bool, 1},
+  {"expect_list", n_expect_list, 1}, {"expect_map", n_expect_map, 1}, {"expect_func", n_expect_func, 1},
+  /* json (spec 12.8) */
+  {"json_parse", n_json_parse, 1}, {"json_stringify", n_json_stringify, 1},
+  {"json_stringify_pretty", n_json_stringify_pretty, 1},
+  {"json_valid", n_json_valid, 1},
+  {"tcp_listen", n_tcp_listen, 3}, {"tcp_connect", n_tcp_connect, 3},
+  {"tcp_accept", n_tcp_accept, 2}, {"tcp_send", n_tcp_send, 2},
+  {"tcp_recv", n_tcp_recv, 3}, {"tcp_close", n_tcp_close, 1},
+  {"tcp_set_timeout", n_tcp_set_timeout, 2},
+  {"tcp_local_port", n_tcp_local_port, 1},
+  {"http_request", n_http_request, 5},
+  {"fs_size", n_fs_size, 1}, {"fs_mtime", n_fs_mtime, 1},
+  {"fs_copy", n_fs_copy, 2}, {"fs_move", n_fs_move, 2},
+  {"fs_rmdir", n_fs_rmdir, 1}, {"fs_remove_all", n_fs_remove_all, 1},
+  {"fs_join", n_fs_join, 2}, {"fs_normalize", n_fs_normalize, 1},
+  {"fs_temp_file", n_fs_temp_file, 0}, {"fs_temp_dir", n_fs_temp_dir, 0},
+  {"fs_cwd", n_fs_cwd, 0}, {"fs_is_symlink", n_fs_is_symlink, 1},
+  {"fs_env_get", n_fs_env_get, 1}, {"fs_env_set", n_fs_env_set, 2},
   /* math */
   {"sqrt", n_sqrt, 1}, {"sin", n_sin, 1}, {"cos", n_cos, 1}, {"tan", n_tan, 1},
   {"exp", n_exp, 1}, {"log", n_log, 1}, {"pow", n_pow, 2}, {"atan2", n_atan2, 2},

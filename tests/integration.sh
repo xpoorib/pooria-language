@@ -11,6 +11,9 @@ POR=./por
 PYTHON=${PYTHON:-python3}
 command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 TMP=$(mktemp -d)
+# Files.temp_file/temp_dir (and any POORIA code under test) resolve
+# $TMPDIR first: keep every scratch entry inside the suite's temp dir.
+export TMPDIR="$TMP"
 # one path form everywhere: m-form on MSYS2 (native por.exe does not
 # convert env values or text embedded in generated .por sources),
 # unchanged on Linux
@@ -628,6 +631,289 @@ let empty as List[Int] be [].
 print(len(empty)).
 EOF
 check "literal-join" 0 "$(printf '3.5\n0')" $POR run "$TMP/join.por"
+
+# --- Milestone 2: symlink-safe traversal, atomic fmt writes, pbc errors --
+SY="$TMP/symproj"; OUTDIR="$TMP/symout"
+mkdir -p "$SY/sub" "$OUTDIR"
+printf 'print("in").\n' > "$SY/sub/inner_test.por"
+printf 'print( "keep" ).\n' > "$OUTDIR/external_test.por"
+if ln -s "$OUTDIR" "$SY/evil" 2>/dev/null && ln -s "$TMP" "$SY/cycle" 2>/dev/null; then
+  # fmt walks the project but must never modify files reached via symlinks
+  check "fmt-symlink-walk" 0 "(ignore)" $POR fmt "$SY"
+  if grep -qF 'print( "keep" )' "$OUTDIR/external_test.por"; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL fmt-symlink-walk: external file was modified"
+  fi
+  # test discovery must not escape the project either
+  out=$("$POR" test "$SY" 2>&1); st=$?
+  if printf '%s' "$out" | grep -q "external_test"; then
+    fail=$((fail+1)); echo "FAIL test-symlink-walk: discovered external test"
+  elif [ "$st" != 0 ]; then
+    fail=$((fail+1)); echo "FAIL test-symlink-walk: status $st: $out"
+  else
+    pass=$((pass+1))
+  fi
+  # explicit symlinked-directory arguments are refused, not followed
+  check "fmt-refuse-symlink-dir" 2 "(ignore)" $POR fmt "$SY/evil"
+else
+  echo "SKIP symlink traversal tests (ln -s not supported here)"
+fi
+
+# atomic format write: a failed write must leave the source intact.
+# (POSIX-only: directory write-permission is not enforced the same way
+# through the Windows CRT.)
+case "$(uname -s)" in
+Linux*|Darwin*)
+  RO="$TMP/rofmt"; mkdir -p "$RO"
+  printf 'print( 1 ).\n' > "$RO/x.por"
+  chmod 555 "$RO"
+  check "fmt-atomic-readonly" 2 "(ignore)" $POR fmt "$RO/x.por"
+  chmod 755 "$RO"
+  if grep -qF 'print( 1 )' "$RO/x.por"; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL fmt-atomic-readonly: source damaged"
+  fi
+  nleft=$(ls -A "$RO" | wc -l | tr -d " ")  # BSD wc pads with spaces
+  if [ "$nleft" = "1" ]; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL fmt-atomic-readonly: leftover files ($nleft)"
+  fi
+  ;;
+esac
+
+# .pbc loading: every failure mode exits 1 with a message, never a crash
+PB="$TMP/pbcerr"; mkdir -p "$PB"
+: > "$PB/empty.pbc"
+check "pbc-empty" 1 "(ignore)" $POR run "$PB/empty.pbc"
+printf 'NOPE-not-pooria-bytecode-0123456789' > "$PB/bad.pbc"
+check "pbc-bad-magic" 1 "(ignore)" $POR run "$PB/bad.pbc"
+mkdir -p "$PB/dir.pbc"
+check "pbc-dir-suffix" 1 "(ignore)" $POR run "$PB/dir.pbc"
+check "pbc-dir-suffix-dis" 1 "(ignore)" $POR dis "$PB/dir.pbc"
+"$POR" build examples/fizzbuzz.por -o "$PB/real.pbc" >/dev/null 2>&1
+head -c 8 "$PB/real.pbc" > "$PB/cut8.pbc"
+check "pbc-truncated8" 1 "(ignore)" $POR run "$PB/cut8.pbc"
+head -c 20 "$PB/real.pbc" > "$PB/cut20.pbc"
+check "pbc-truncated20" 1 "(ignore)" $POR run "$PB/cut20.pbc"
+check "pbc-empty-dis" 1 "(ignore)" $POR dis "$PB/empty.pbc"
+# oversized: sparse file just beyond the 256 MiB read cap
+dd if=/dev/zero of="$PB/big.pbc" bs=1 count=0 seek=$((257 * 1024 * 1024)) 2>/dev/null
+check "pbc-oversized" 1 "(ignore)" $POR run "$PB/big.pbc"
+
+# --- JSON module (spec 12.8) ---------------------------------------------
+cat > "$TMP/json1.por" <<'EOF'
+use JSON.
+print(JSON.stringify([1, 2, 3])).
+print(JSON.stringify("a\"b")).
+print(JSON.stringify(JSON.parse("[1, null, \"two\"]"))).
+print(JSON.stringify(JSON.parse("\"\\u00e9\""))).
+print(JSON.stringify_pretty([1])).
+EOF
+check "json-core" 0 "$(printf '[1,2,3]\n"a\\"b"\n[1,null,"two"]\n"\xc3\xa9"\n[\n  1\n]')" $POR run "$TMP/json1.por"
+
+cat > "$TMP/json2.por" <<'EOF'
+use JSON.
+use Conversion.
+let d as Any be JSON.parse("{\"n\": 42, \"f\": 2.5, \"s\": \"hi\"}").
+print(to_text(d["n"])).
+print(to_text(d["f"])).
+print(d["s"]).
+print(to_text(type_of(d["s"]))).
+let m be Conversion.expect_map(JSON.parse("{\"k\": 7}")).
+print(to_text(Conversion.expect_int(m["k"]))).
+print(to_text(JSON.valid("{1: 2 }"))).
+print(to_text(JSON.valid("[1, 2]"))).
+EOF
+check "json-dynamic" 0 "$(printf '42\n2.5\nhi\nText\n7\nfalse\ntrue')" $POR run "$TMP/json2.por"
+
+cat > "$TMP/json3.por" <<'EOF'
+use JSON.
+use Collections.
+attempt
+  let bad be JSON.parse("{\"x\"").
+  print("no fault").
+rescue e as Error
+  print("caught " + e.kind).
+end
+attempt
+  let f be function(x as Int) as Int
+    return x.
+  end.
+  let bad2 be JSON.stringify(f).
+  print("no fault2").
+rescue e2 as Error
+  print("caught " + e2.kind).
+end
+let cyc be [].
+Collections.push(cyc, cyc).
+attempt
+  let s be JSON.stringify(cyc).
+  print("no fault3").
+rescue e3 as Error
+  print("caught " + e3.kind).
+end
+EOF
+check "json-errors" 0 "$(printf 'caught json\ncaught json\ncaught json')" $POR run "$TMP/json3.por"
+
+# --- Net module (spec 12.9): loopback behaviour a single-threaded
+# --- program can observe deterministically ------------------------------
+cat > "$TMP/net1.por" <<'EOF'
+use Net.
+let srv be Net.tcp_listen("127.0.0.1", 0, 4).
+let p be Net.tcp_local_port(srv).
+print("port " + to_text(p > 0)).
+print(to_text(Net.tcp_close(srv))).
+attempt
+  let s be Net.tcp_connect("127.0.0.1", 1, 500).
+  print("connected").
+rescue e as Error
+  print("caught " + e.kind).
+end
+let srv2 be Net.tcp_listen("127.0.0.1", 0, 4).
+attempt
+  let c be Net.tcp_accept(srv2, 250).
+  print("accepted").
+rescue e2 as Error
+  print("caught " + e2.kind).
+end
+print(to_text(Net.tcp_close(srv2))).
+attempt
+  let n be Net.tcp_send(99999, "x").
+  print("sent").
+rescue e3 as Error
+  print("caught " + e3.kind).
+end
+EOF
+check "net-loopback" 0 "$(printf 'port true\ntrue\ncaught net\ncaught net\ntrue\ncaught net')" $POR run "$TMP/net1.por"
+
+# --- HTTP module (spec 12.9): file target + response map + scheme guard
+printf 'hello from fixture' > "$TMP/http_body.txt"
+cat > "$TMP/httpf.por" <<EOF
+use HTTP.
+use Conversion.
+let r be HTTP.get("file://$TMP/http_body.txt").
+print(to_text(Conversion.expect_int(r["status"]))).
+print(r["body"]).
+print(to_text(type_of(r["headers"]))).
+EOF
+check "http-file" 0 "$(printf '200\nhello from fixture\nMap')" $POR run "$TMP/httpf.por"
+
+cat > "$TMP/httpscheme.por" <<'EOF'
+use HTTP.
+attempt
+  let r be HTTP.get("ftp://example.com/x").
+  print("fetched").
+rescue e as Error
+  print("caught " + e.kind).
+end
+EOF
+check "http-scheme" 0 "$(printf 'caught http')" $POR run "$TMP/httpscheme.por"
+
+# --- Files expansion (spec 12.5): paths, copy/move, temp, env, cwd -----
+cat > "$TMP/filesx.por" <<EOF
+use Files.
+print(Files.join("a", "b")).
+print(Files.normalize("x/./y//z/../w")).
+print(Files.normalize("")).
+let tf be Files.temp_file().
+Files.write(tf, "abc").
+print(to_text(Files.size(tf))).
+print(to_text(Files.mtime(tf) > 0)).
+let td be Files.temp_dir().
+Files.mkdir(td + "/sub").
+Files.copy(tf, td + "/sub/c.txt").
+print(Files.read(td + "/sub/c.txt")).
+Files.move(td + "/sub/c.txt", td + "/sub/m.txt").
+print(to_text(Files.exists(td + "/sub/c.txt"))).
+Files.remove(td + "/sub/m.txt").
+Files.rmdir(td + "/sub").
+print(to_text(Files.exists(td + "/sub"))).
+Files.remove_all(td).
+Files.remove(tf).
+Files.set_env("POR_IT_X", "7").
+print(Files.env_or("POR_IT_X", "no")).
+print(Files.env_or("POR_IT_MISSING", "nope")).
+print(to_text(Files.cwd() != "")).
+EOF
+check "files-expansion" 0 "$(printf 'a/b\nx/y/w\n.\n3\ntrue\nabc\nfalse\nfalse\n7\nnope\ntrue')" $POR run "$TMP/filesx.por"
+
+# --- framework readiness PoC: live server (config/router/middleware/JSON)
+if command -v curl >/dev/null 2>&1; then
+  POR_APP_PORT=0 POR_APP_MAX=7 $POR run examples/framework-readiness/app.por \
+    > "$TMP/poc.log" 2>&1 &
+  POC_PID=$!
+  poc_port=""
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 \
+           21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do
+    poc_port=$(sed -n 's/^LISTEN //p' "$TMP/poc.log" 2>/dev/null | tr -d '\r')
+    [ -n "$poc_port" ] && break
+    sleep 0.1
+  done
+  if [ -n "$poc_port" ]; then
+    check "poc-health" 0 '{"items":2,"service":"pooria-demo","ok":true}' \
+      curl -s "http://127.0.0.1:$poc_port/health"
+    check "poc-items" 0 '[{"id":1,"name":"alpha"},{"id":2,"name":"beta"}]' \
+      curl -s "http://127.0.0.1:$poc_port/items"
+    check "poc-item-404" 0 '{"error":"no item"}' \
+      curl -s "http://127.0.0.1:$poc_port/items/99"
+    check "poc-create" 0 '{"id":3,"name":"gamma"}' \
+      curl -s -X POST -d '{"name":"gamma"}' "http://127.0.0.1:$poc_port/items"
+    check "poc-405" 0 '{"error":"method not allowed"}' \
+      curl -s -X PUT -d '{}' "http://127.0.0.1:$poc_port/health"
+    check "poc-404" 0 '{"error":"not found"}' \
+      curl -s "http://127.0.0.1:$poc_port/nope"
+    check "poc-middleware-header" 0 "x-powered-by: POORIA" \
+      sh -c "curl -s -D - -o /dev/null 'http://127.0.0.1:$poc_port/health' | tr -d '\\r' | grep -i x-powered-by"
+  else
+    echo "FAIL poc-server: never printed LISTEN"; fail=$((fail+1))
+  fi
+  wait "$POC_PID"
+  if [ "$?" -ne 0 ]; then
+    echo "FAIL poc-server-exit: server rc != 0"; fail=$((fail+1))
+  fi
+  check "poc-served" 0 "served 7" grep "served 7" "$TMP/poc.log"
+else
+  echo "SKIP poc-server: curl not available"
+fi
+
+# config precedence: file overlay, environment wins
+mkdir -p "$TMP/poccfg"
+cp examples/framework-readiness/config.por "$TMP/poccfg/config.por"
+printf 'host=0.0.0.0\nport=9999\nmax_requests=5\n' > "$TMP/poccfg/app.cfg"
+cat > "$TMP/poccfg/cfgtest.por" <<'EOF'
+use "config".
+let c as Config be config.load().
+print(c.host).
+print(to_text(c.port)).
+print(to_text(c.max_requests)).
+EOF
+POR_APP_CONFIG="$TMP/poccfg/app.cfg"
+POR_APP_PORT=7777
+export POR_APP_CONFIG POR_APP_PORT
+check "poc-config" 0 "$(printf '0.0.0.0\n7777\n5')" $POR run "$TMP/poccfg/cfgtest.por"
+unset POR_APP_CONFIG POR_APP_PORT
+
+# --- por lint / por doc / por clean (real implementations) -------------
+mkdir -p "$TMP/cli"
+printf '# Good.\nfunction cli_ok(x as Int) as Int\n  return x.\nend\n' > "$TMP/cli/ok.por"
+check "lint-clean" 0 "lint: 1 file(s), 0 finding(s)" $POR lint "$TMP/cli/ok.por"
+printf '# W.\nfunction w() as Int\n  return 1. \nend\n' > "$TMP/cli/ws.por"
+check "lint-findings" 1 "(ignore)" $POR lint "$TMP/cli/ws.por"
+printf 'function broken(\n' > "$TMP/cli/broken.por"
+check "lint-syntax" 1 "(ignore)" $POR lint "$TMP/cli/broken.por"
+check "doc-generate" 0 "1" \
+  sh -c "'$POR' doc '$TMP/cli/ok.por' | grep -c '### cli_ok'"
+check "doc-module-comment" 0 "1" \
+  sh -c "'$POR' doc '$TMP/cli/ok.por' | grep -c 'Good.'"
+mkdir -p "$TMP/cli/build"
+touch "$TMP/cli/build/a.pbc" "$TMP/cli/build/b.pbc" "$TMP/cli/keep.por"
+check "clean-artifacts" 0 "2" \
+  sh -c "'$POR' clean '$TMP/cli' | grep -c '^removed '"
+check "clean-pbc-gone" 0 "" sh -c "[ ! -e '$TMP/cli/build/a.pbc' ] && [ ! -e '$TMP/cli/build/b.pbc' ]"
+check "clean-keeps-sources" 0 "keep.por" sh -c "cd '$TMP/cli' && ls keep.por"
 
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
