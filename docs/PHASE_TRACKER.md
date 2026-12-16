@@ -401,3 +401,61 @@ function parameter lists do not parse (single-line signatures);
   (`por lsp` reuse, `por dbg` minimal) → M6 VS Code → M7 docs sync →
   M8 platform/fuzz/CI gates → M9 final report. Open a PR for this
   batch; owner merges.
+
+### Addendum — PR #15 CI green on all seven platforms (`add088a`)
+
+CI on PR #15 was red on Windows/macOS across several commits. Raw job
+logs redirect to an unreachable blob host, so the debugging channel
+was **check-run annotations**
+(`gh api repos/xpoorib/pooria-language/commits/<sha>/check-runs`,
+then `.../check-runs/<id>/annotations`; failing step names from
+`.../actions/jobs/<jobId>`). GitHub caps annotations at **10 per
+step**, so `ci.yml` suite wrappers now emit only `tail -n 8` of each
+`suite.out` — the head of the log was all build noise. Fixes pushed
+along the way:
+
+- `1e9e107` — wrapped Windows Build + macOS Build/Tests steps with the
+  established `::error::` pattern; previously their failures were
+  invisible.
+- `8b9e934` — Windows build: `fsync`/`fchmod` (M2 atomic write in
+  `fs.c`) do not exist on MSYS2 UCRT; `portable.h` `_WIN32` maps
+  `fsync → _commit`, `fchmod → no-op`.
+- `ec1aaba` — macOS `-Wstring-concatenation` at `tests/unit.c:362`:
+  two `sema_ok` cases glued by a missing comma (load-bearing — the
+  second referenced the first's `a`); split into two self-contained
+  cases (unit 554 → **555**). Same commit: unbuffered stdout and a
+  `RUN()` marker per test so a platform failure names its test in the
+  annotations.
+- `ef6601c` — **real Windows bug**: `fs_normalize`'s `_WIN32`
+  backslash-folding loop copied `len` bytes but no NUL (`por_alloc`
+  is malloc), so results carried stack garbage (`'/' → '/uter'`,
+  `'a/./b' → 'a/bt'`) — 10 failing checks. The POSIX `memcpy(path,
+  len + 1)` branch was fine, which is why Linux never saw it.
+- `add088a` — **macOS false failure**: BSD `wc -l` pads with spaces,
+  so `[ "$nleft" = "1" ]` compared `'       1'` against `'1'` and
+  reported `fmt-atomic-readonly: leftover files (1)` while the
+  directory was correct. Stripped with `tr -d " "` (the suite's only
+  unstripped `wc -l`).
+- Two further macOS attempts failed with GitHub infrastructure errors
+  (`The job was not acquired by Runner of type hosted even after
+  multiple attempts`), resolved by `gh run rerun --failed`.
+
+**Suite-runner note**: `sh tests/integration.sh` runs under **dash**
+here, whose `printf` lacks `\xHH`, so the two `Ã©`
+expectations mismatch. The Makefile and CI both use **bash** — always
+run the integration suite with `bash`.
+
+- **CI @`add088a`: all 7 checks pass** — Ubuntu gcc, Ubuntu Clang,
+  Windows MSYS2 UCRT64, macOS, ASan/UBSan+leaks, libFuzzer, VS Code
+  (run `49644799718`).
+- **Local gates @`add088a`**: `make test` rc=0 — unit **555/0** ·
+  pkg **149/0** · integration **88/88** (bash) · package **69/69** ·
+  examples **15/15** · spec **66/66** · fuzz 7/7; `make test-asan`
+  rc=0 (leaks on); 0 build warnings.
+- **Next**: root `SECURITY.md` → docs suite (FRAMEWORK_READINESS_AUDIT,
+  FRAMEWORK_COMPATIBILITY, CHANGELOG, STATUS, JSON/NETWORKING/
+  FILESYSTEM/ASYNC_RUNTIME/DATABASE_CONNECTIVITY/DEVELOPER_TOOLING)
+  → DB decision (no system SQLite here; vendored amalgamation vs
+  documented-blocked) → audit M4 remainder (pkg zip e2e,
+  registry/semver, Win/macOS HTTP) → M3 type/VM/GC audit → final
+  reports. PR #15 stays open; owner merges.
