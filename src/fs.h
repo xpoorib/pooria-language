@@ -66,5 +66,11 @@ char *fs_temp_dir(void);
 char *fs_cwd(void);
 /* Modification time (epoch seconds) or -1. */
 long long fs_mtime(const char *path);
+/* Advisory exclusive lock on `path` (created if missing). Returns 0
+ * when held (or already held by this process), -1 on failure or
+ * after timeout_ms of retries (0 = single try). See fs.c notes. */
+int fs_lock(const char *path, int timeout_ms);
+/* Release a lock taken by fs_lock. Returns 0, or -1 if not held. */
+int fs_unlock(const char *path);
 
 #endif

@@ -11,9 +11,49 @@ Entries are only written once a change is verified by the test suites
 (`make test`, `make test-asan`) and by CI on all three platform
 families.
 
-## [Unreleased] — open as PR #17
+## [Unreleased] — open as PR #18
 
 ### Added
+
+- **Web framework** (spec §12.12, `lib/Web.por`): routing with
+  `:params`, middleware chains, static files, response helpers,
+  CORS, request limits (16 KB / 1 MB / 5 s → 431/413/408),
+  method-aware dispatch (405 + `Allow`). Live round-trip test in
+  `tests/integration.sh` (`web-live-roundtrip`).
+- **REST API layer** (spec §12.13, `lib/API.por`): success/error
+  envelopes, body validation (`body_object/missing_fields/require`),
+  path/query helpers, `API.errors()` middleware (kind `json` and
+  `API: ` prefixed faults → 400, else 500 without killing the
+  server).
+- **Database in the stdlib** (spec §12.14, `lib/DB.por`): the
+  database-readiness engine promoted to `use DB.` — pages, hash
+  index, records v1, WAL recovery, transactions, `DB.keys`
+  enumeration, and **cross-process safety**: `open` takes an
+  exclusive advisory lock on `path + ".lock"` (spec §12.5,
+  `Files.lock/unlock`) plus a same-process double-open guard.
+- **`examples/api-readiness/`**: complete JSON CRUD API server on
+  Web + API + DB, driven end-to-end by a real HTTP client in
+  `tests/integration.sh` (`api-crud`, exact 12-line transcript).
+- **Advisory file locks** (spec §12.5): `Files.lock(path, timeout_ms)`
+  / `Files.unlock(path)` — POSIX `fcntl` + Windows `LockFileEx`,
+  unit + cross-process conflict tests.
+
+### Fixed
+
+- **Sema: captured locals boxed as the wrong variable** —
+  `Binding.param_idx` was left `0` by `memset`, so a captured local
+  set `param_captured[0]`, the prologue boxed parameter 0, and the
+  local double-boxed (runtime `Cell` leaks in closures). Regression
+  spec case `7 capture param-local box`.
+- **DB: update/delete corrupted sibling keys on the same page** —
+  `page_delete` rebuilds the page and shifts later records while
+  their index entries still pointed at the old slots; `put`/`delete`
+  now re-point the moved entries. Regression spec case
+  `12.14 siblings survive update and delete`.
+- **Web: route matching ignored the HTTP method** — the first path
+  match won even when its method differed (GET shadowed POST on the
+  same path); exact-method matches now win and path-only matches
+  return 405 with `Allow`.
 
 - **Byte buffers** (spec §12.10): `Binary.zeros/append/slice/
   concat/copy/equal/compare` over validated `List[Int]` (16 Mi cap,

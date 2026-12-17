@@ -1233,6 +1233,28 @@ static void test_fs_temp_absolute(void) {
 #endif
 }
 
+static void test_fs_lock(void) {
+  /* advisory locks: acquire, idempotent re-acquire, release, miss */
+  char *dir = fs_temp_dir();
+  CHECK(dir != NULL, "fs_temp_dir for lock test");
+  if (!dir) return;
+  size_t n = strlen(dir) + 16;
+  char *p = por_alloc(n);
+  snprintf(p, n, "%s/lock.t", dir);
+  CHECK(fs_lock(p, 100) == 0, "fs_lock acquire: %s", p);
+  CHECK(fs_lock(p, 100) == 0, "fs_lock re-acquire (idempotent)");
+  CHECK(fs_unlock(p) == 0, "fs_unlock release");
+  CHECK(fs_unlock(p) == -1, "fs_unlock without holder fails");
+  CHECK(fs_lock(p, 0) == 0, "fs_lock single-try after release");
+  CHECK(fs_unlock(p) == 0, "fs_unlock final");
+  CHECK(fs_lock("", 10) == -1, "fs_lock empty path fails");
+  CHECK(fs_unlock("") == -1, "fs_unlock empty path fails");
+  remove(p);
+  free(p);
+  fs_rmdir(dir, NULL);
+  free(dir);
+}
+
 static void test_bin_b64(void) {
   /* RFC 4648 section 10 vectors */
   static const struct { const char *plain; const char *b64; } v[] = {
@@ -1336,6 +1358,7 @@ int main(void) {
   RUN(test_binio);
   RUN(test_bin_b64);
   RUN(test_fs_temp_absolute);
+  RUN(test_fs_lock);
   RUN(test_fs_normalize);
   RUN(test_net_tcp);
   RUN(test_http_client);

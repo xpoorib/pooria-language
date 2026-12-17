@@ -520,5 +520,248 @@ let x be Encoding.base64_decode("ab!d").'
 fault_msg "12.11 base64 non-canonical" "non-canonical"   'use Encoding.
 let x be Encoding.base64_decode("Zh==").'
 
+# --- 7 closure capture order (regression: use BEFORE capture) ----------
+run_ok "7 capture order params" $'first=7\nsecond=7'   'use Conversion.
+type Req { path as Text }
+function chain(mws as List[Any], i as Int, handler as Func, req as Req) as Int
+  if i >= len(mws) then
+    return Conversion.expect_int(handler(req)).
+  end
+  let next be function(r as Req) as Int
+    return chain(mws, i + 1, handler, r).
+  end.
+  return Conversion.expect_int(next(req)).
+end
+let mws as List[Any] be [].
+let h be function(req as Req) as Int
+  return 7.
+end.
+let rq be Req { path: "/" }.
+print("first=" + to_text(chain(mws, 0, h, rq))).
+let mws2 as List[Any] be [1].
+print("second=" + to_text(chain(mws2, 0, h, rq))).'
+run_ok "7 capture param-local box" "*y"   'function mk(origin as Text) as Func
+  let o as Text be origin.
+  if o == "" then
+    set o to "*".
+  end
+  return function(x as Text) as Text
+    return o + x.
+  end.
+end
+let f be mk("").
+print(f("y")).'
+run_ok "7 capture order locals" "20"   'use Conversion.
+function f() as Int
+  let x as Int be 10.
+  let before as Int be x.
+  let g be function() as Int
+    return x.
+  end.
+  return before + Conversion.expect_int(g()).
+end
+print(to_text(f())).'
+run_ok "7 capture order set" "11 11"   'use Conversion.
+function f() as Int
+  let x as Int be 1.
+  let r as Int be x.
+  let g be function() as Int
+    set x to x + 10.
+    return x.
+  end.
+  set r to Conversion.expect_int(g()).
+  return r.
+end
+print(to_text(f()) + " " + to_text(f())).'
+
+# --- 12.12 Web framework ------------------------------------------------
+run_ok "12.12 percent decode" "a b+c%"   'use Web.
+print(Web.percent_decode("a%20b%2Bc%25")).'
+run_ok "12.12 query parse" "1|two words|"   'use Web.
+let q be Web.parse_query("a=1&b=two%20words&flag").
+print(q["a"] + "|" + q["b"] + "|" + q["flag"]).'
+run_ok "12.12 request parse" "GET /x n=1 hi"   'use Web.
+use Conversion.
+let p be Web.parse_request("GET /x?n=1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\nhi").
+print(Conversion.expect_text(p["method"]) + " " + Conversion.expect_text(p["path"]) + " " + Conversion.expect_text(p["query"]) + " " + Conversion.expect_text(p["body"])).'
+run_ok "12.12 malformed request" "false malformed header line"   'use Web.
+use Conversion.
+let p be Web.parse_request("GET /x HTTP/1.1\r\nbad\r\n\r\n").
+print(to_text(Conversion.expect_bool(p["ok"])) + " " + Conversion.expect_text(p["error"])).'
+run_ok "12.12 route params" "42 GET"   'use Web.
+use Conversion.
+let a be Web.app().
+Web.get(a, "/items/:id", function(req as Request) as Map[Any, Any]
+  return Web.text(req.params["id"]).
+end).
+let m be Web.match_route(a, "/items/42", "GET").
+let rt as Map[Any, Any] be Conversion.expect_map(m["route"]).
+let params as Map[Any, Any] be Conversion.expect_map(m["params"]).
+print(Conversion.expect_text(params["id"]) + " " + Conversion.expect_text(rt["method"])).'
+run_ok "12.12 method miss allow" "405 POST"   'use Web.
+use Conversion.
+let a be Web.app().
+Web.post(a, "/x", function(req as Request) as Map[Any, Any]
+  return Web.text("ok").
+end).
+let m be Web.match_route(a, "/x", "GET").
+print(to_text(Conversion.expect_int(Web.response(405, "")["status"])) + " " + Conversion.expect_text(m["allow"])).'
+run_ok "12.12 method miss" "0"   'use Web.
+use Conversion.
+let a be Web.app().
+Web.get(a, "/x", function(req as Request) as Map[Any, Any]
+  return Web.text("ok").
+end).
+let m be Web.match_route(a, "/y", "GET").
+print(to_text(len(m))).'
+
+# --- 12.13 API ----------------------------------------------------------
+run_ok "12.13 success envelope" "200 {\"data\":42,\"ok\":true}"   'use API.
+use Conversion.
+let r be API.ok(42).
+print(to_text(Conversion.expect_int(r["status"])) + " " + Conversion.expect_text(r["body"])).'
+run_ok "12.13 error envelope" '404 {"error":{"code":"not_found","message":"gone"},"ok":false}'   'use API.
+use Conversion.
+let r be API.not_found("gone").
+print(to_text(Conversion.expect_int(r["status"])) + " " + Conversion.expect_text(r["body"])).'
+run_ok "12.13 missing fields" "b,c"   'use API.
+use Strings.
+use Conversion.
+let m as Map[Any, Any] be {"a": 1, "b": nil}.
+let miss be API.missing_fields(m, ["a", "b", "c"]).
+print(Strings.join(miss, ",")).'
+run_ok "12.13 query_int lenient" "5 0"   'use Web.
+use API.
+let req be Request { method: "GET", path: "/", query: {"n": "5", "bad": "x"}, params: {}, headers: {}, body: "" }.
+print(to_text(API.query_int(req, "n", 99)) + " " + to_text(API.query_int(req, "bad", 0))).'
+run_ok "12.13 errors middleware json" "400"   'use Web.
+use API.
+use Conversion.
+let mw be API.errors().
+let req be Request { method: "POST", path: "/", query: {}, params: {}, headers: {}, body: "{oops" }.
+let next be function(r as Request) as Map[Any, Any]
+  let ignored be API.body_object(r).
+  return API.ok(1).
+end.
+let resp as Map[Any, Any] be Conversion.expect_map(mw(req, next)).
+print(to_text(Conversion.expect_int(resp["status"]))).'
+run_ok "12.13 errors middleware shape" "400"   'use Web.
+use API.
+use Conversion.
+let mw be API.errors().
+let req be Request { method: "POST", path: "/", query: {}, params: {}, headers: {}, body: "[1,2]" }.
+let next be function(r as Request) as Map[Any, Any]
+  let ignored be API.body_object(r).
+  return API.ok(1).
+end.
+let resp as Map[Any, Any] be Conversion.expect_map(mw(req, next)).
+print(to_text(Conversion.expect_int(resp["status"]))).'
+fault_msg "12.13 errors middleware reraise" "boom"   'use Web.
+use API.
+let mw be API.errors().
+let req be Request { method: "GET", path: "/", query: {}, params: {}, headers: {}, body: "" }.
+let next be function(r as Request) as Map[Any, Any]
+  raise "boom".
+end.
+let ignored be mw(req, next).
+print("unreachable").'
+run_ok "12.13 body_array" "2 9"   'use Web.
+use API.
+use Conversion.
+let req be Request { method: "POST", path: "/", query: {}, params: {}, headers: {}, body: "[7, 9]" }.
+let xs as List[Any] be API.body_array(req).
+print(to_text(len(xs)) + " " + to_text(Conversion.expect_int(xs[1]))).'
+
+# --- 12.14 DB -----------------------------------------------------------
+run_ok "12.14 kv round trip + reopen" $'42 0\n0\n0'   'use DB.
+use Files.
+use Conversion.
+use Binary.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-kv").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let db be DB.open(path).
+DB.put(db, "answer", Binary.encode_int(42, 4, false, true)).
+let g be DB.get(db, "answer").
+print(to_text(Conversion.expect_int(Binary.decode_int(Conversion.expect_list(g[1]), 0, 4, false, true))) + " " + to_text(Conversion.expect_int(DB.get(db, "missing")[0]))).
+DB.delete(db, "answer").
+print(to_text(Conversion.expect_int(DB.get(db, "answer")[0]))).
+DB.close(db).
+let db2 be DB.open(path).
+print(to_text(Conversion.expect_int(DB.get(db2, "answer")[0]))).
+DB.close(db2).'
+run_ok "12.14 tx rollback" "true true"   'use DB.
+use Files.
+use Conversion.
+use Binary.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-tx").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let db be DB.open(path).
+DB.begin(db).
+DB.put(db, "k", [1, 2, 3]).
+DB.rollback(db).
+print(to_text(Conversion.expect_int(DB.get(db, "k")[0]) == 0) + " " + to_text(Conversion.expect_int(DB.integrity(db)[0]) >= 1)).
+DB.close(db).'
+run_ok "12.14 corrupt record rejected" "true false"   'use DB.
+use Collections.
+use Files.
+use Conversion.
+use Binary.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-corrupt").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let r be DB.make_record("k", [9]).
+let bad as List[Any] be [].
+let i as Int be 0.
+while i < len(r) do
+  Collections.push(bad, r[i]).
+  set i to i + 1.
+end
+set bad[6] to 255.
+print(to_text(DB.record_ok(r)) + " " + to_text(DB.record_ok(bad))).'
+fault_msg "12.14 double open" "already open"   'use DB.
+use Files.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-double").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let a be DB.open(path).
+let b be DB.open(path).
+DB.close(a).'
+run_ok "12.14 siblings survive update and delete" $'va vc\nva vc\n2'   'use DB.
+use Binary.
+use Conversion.
+use Files.
+let path as Text be Files.join(Files.temp_dir(), "db_sib.db").
+let db be DB.open(path).
+DB.put(db, "a", Binary.str_bytes("va")).
+DB.put(db, "b", Binary.str_bytes("vb")).
+DB.put(db, "c", Binary.str_bytes("vc")).
+DB.put(db, "b", Binary.str_bytes("vb2")).
+print(Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "a")[1]))) + " " + Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "c")[1])))).
+DB.delete(db, "b").
+print(Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "a")[1]))) + " " + Conversion.expect_text(Binary.bytes_str(Conversion.expect_list(DB.get(db, "c")[1])))).
+print(to_text(len(DB.keys(db)))).
+DB.close(db).
+Files.remove(path).'
+fault_msg "12.14 tx guards" "no open transaction"   'use DB.
+use Files.
+let path as Text be Files.join(Files.temp_dir(), "spec-db-guard").
+if Files.exists(path) then Files.remove(path). end
+if Files.exists(path + ".wal") then Files.remove(path + ".wal"). end
+if Files.exists(path + ".idx") then Files.remove(path + ".idx"). end
+if Files.exists(path + ".lock") then Files.remove(path + ".lock"). end
+let db be DB.open(path).
+DB.commit(db).
+DB.close(db).'
+
 echo "spec: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

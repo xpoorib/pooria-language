@@ -13,23 +13,23 @@ documents are scoped as follows:
 | `ROADMAP.md` (root) | feature/version ladder (user-facing) |
 | `docs/language-spec.md` | language definition (what the implementation must do); `spec/POORIA.md` is a pointer stub |
 
-Last updated: **2026-12-16**, on branch `arena/e7904d41-pooria-language`
-(binary/persistence milestone; PRs #15/#16 owner-merged, next PR opens
-from this branch).
+Last updated: **2026-12-13**, on branch `arena/e7904d41-pooria-language`
+(application-stack milestone; PR #18 open with Web + API + DB +
+api-readiness; PRs #1–#17 owner-merged).
 
 ## Test results (exact, from executed runs)
 
 | suite | result | command |
 |---|---|---|
-| language unit | **650 / 0 failures** | `make test` → `./tests/unit` |
+| language unit | **659 / 0 failures** | `make test` → `./tests/unit` |
 | package unit | **149 / 0 failures** | `./tests/pkg` |
-| integration | **113 / 113** | `bash tests/integration.sh` |
+| integration | **112 / 112** (incl. `web-live-roundtrip`, `api-crud`, cross-process lock) | `bash tests/integration.sh` |
 | package-manager E2E | **69 / 69** | `bash tests/package.sh` |
-| examples gate | **25 / 25** (incl. database-readiness) | `bash tests/examples.sh` |
-| spec suite | **99 / 99** | `bash tests/spec.sh` |
+| examples gate | **21 / 21** (incl. database- + api-readiness) | `bash tests/examples.sh` |
+| spec suite | **124 / 124** (§12.12 Web, §12.13 API, §12.14 DB) | `bash tests/spec.sh` |
 | fuzz smoke | **8 targets × 3000 iters** (default seed), incl. `binrec` | `make fuzz-smoke` (in `make test`, POSIX) |
 | ASan/UBSan + leaks | **0 findings** over all of the above + ASan fuzz smoke | `make test-asan` |
-| VS Code extension | **89 passing** (12 modules / 234 symbols) | `cd vscode && npm test` |
+| VS Code extension | **89 passing** (15 modules / 366 symbols) | `cd vscode && npm test` |
 
 Fuzz validation beyond smoke: 7 targets × 6000 iters × seeds
 {1, 42, 987654321} under ASan/UBSan = **126k executions, 0 findings**
@@ -51,9 +51,13 @@ objects, message/kind strings, raise paths).
 | bytecode verifier | **tested** | structural + jump + stack dataflow; 3 new rules (capture count, init upvalues, frame bounds); negative `.pbc` battery + fuzz `pbc` target |
 | VM execution | **tested** | overflow/div-zero/bounds/stack faults graceful; cycle-safe printing (depth 64) |
 | garbage collector | **tested** | **fixed 2026-12-14**: previously never freed (G-1); now iterative mark + exact accounting; long-run probe 30M allocs under 400 MB passes |
-| stdlib (Math/Strings/Collections/IO/Files/Time/JSON/Conversion/Net/HTTP/Binary/Encoding) | **tested** | spec §12 tests; `lib/*.por` (12 modules, 234 symbols); integration json/files/net/http/binary/encoding checks |
+| stdlib (IO/Files/Strings/Collections/Conversion/Math/Time/JSON/Binary/Encoding/Net/HTTP + Web/API/DB) | **tested** | spec §12 tests; `lib/*.por` (15 modules, 366 symbols); integration json/files/net/http/binary/encoding checks |
 | binary I/O + byte buffers (spec §12.10/§12.11) | **tested** | handle lifecycle/use-after-close faults, seek/tell/truncate/sync, endian encode/decode, CRC-32, RFC 4648 base64 (strict), buffer ops; unit+integration+spec; ASan clean |
-| database readiness example | **tested** | `examples/database-readiness/`: versioned records, KV+index+tx+WAL recovery, cross-process persistence (`db-persist-*`), corruption detection; gated by examples+integration |
+| **Web framework** (`lib/Web.por`, spec §12.12) | **tested** | routing/`:params`/middleware/static/limits/405+Allow; spec §12.12 + `web-live-roundtrip` (bg server + real HTTP client) |
+| **REST API layer** (`lib/API.por`, spec §12.13) | **tested** | envelopes, body validation, `API.errors()` → 400/500; spec §12.13 |
+| **Database** (`lib/DB.por`, spec §12.14) | **tested** | pages/hash index/records v1/WAL recovery/transactions/`DB.keys`; cross-process lock (`Files.lock` on `path+".lock"`) + double-open guard; spec §12.14, `db-persist-*`, siblings regression |
+| database-readiness proofs | **tested** | `examples/database-readiness/`: demo transcript asserted by integration; persist pair across processes |
+| **api-readiness example** (Web+API+DB) | **tested** | full CRUD lifecycle over HTTP with exact transcript (`api-crud`); type-checked by examples gate; dev-grade (no auth, loopback, single process) |
 | package manager | **mostly complete** | manifest/semver/lockfile/SHA-256/offline/local+remote registries; 149+69 tests; remote-registry policy = approval-gated |
 | `por` CLI: run/check/build/dis/repl/version/help/pkg | **tested** | integration + package suites |
 | `por test` | **tested** | recursive `*_test.por` discovery, per-file pass/fail with stage + timing, `--json`, `--verbose`; exit 0/1/2; integration suite |
@@ -69,7 +73,7 @@ objects, message/kind strings, raise paths).
 | CI: Ubuntu gcc, ASan, Windows MSYS2, VS Code, **Clang, libFuzzer, macOS** | **tested** | `.github/workflows/ci.yml` (7 jobs); MSVC unsupported (documented); macOS claims only if job green |
 | GitHub Linguist | **blocked (upstream policy)** | ≥2000 files/yr usage rule; actual POORIA files ≈ 0 — `GITHUB_LINGUIST_SUPPORT.md` |
 | self-hosting | **not started** | assessment-only phase pending |
-| release engineering | **partial** | `release.yml` exists; `CHANGELOG.md` present (Unreleased/PR #15, evidence-linked); install/versioning docs still thin; no releases published |
+| release engineering | **partial** | `release.yml` exists; `CHANGELOG.md` present (Unreleased/PR #18, evidence-linked); install/versioning docs still thin; no releases published |
 
 ## Known limitations (honest list)
 

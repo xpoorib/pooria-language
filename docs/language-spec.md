@@ -855,6 +855,29 @@ rather than raising. `read_lines` splits on `\n`.
   environment (names containing `=` are ignored). Faults use kind
   `fs`.
 
+**Advisory locks.**
+
+```
+Files.lock(path as Text, timeout_ms as Int) as Bool
+Files.unlock(path as Text) as Bool
+```
+
+- `lock` creates the file if needed and takes an **exclusive**
+  OS-level lock (`fcntl` write lock on POSIX, `LockFileEx` on
+  Windows), retrying every 10 ms up to `timeout_ms` (0 = one try).
+  Returns `true` when held; re-locking the same path in the same
+  process is an idempotent `true`; `false` on timeout/failure.
+- `unlock` releases this process's lock (`true`), or returns
+  `false` when the path is not held by this process.
+- Lock files are **never deleted** on unlock (deleting a lock file
+  another process holds is a race). Do not open/close lock files
+  yourself while a lock is held: POSIX releases `fcntl` locks when
+  any file descriptor to that file is closed in the process.
+- Cross-process exclusive; not a queue/fairness guarantee (a waiter
+  may lose races - callers must tolerate `false` and retry).
+- Max 64 held locks per process.
+
+
 ### 12.6 Time
 
 `now()` wall-clock milliseconds (`Int`), `clock()` **monotonic** seconds
@@ -1084,6 +1107,145 @@ discoverability; it also remains at `Binary.to_hex` / `Binary.from_hex`
 **Not in 0.1.** URL-safe base64 variants, Base32, compression, and
 any cryptographic hashing (see `docs/DATABASE_CONNECTIVITY.md` for
 the crypto position: no invented algorithms).
+
+### 12.12 Web framework (`use Web.`)
+
+An HTTP/1.1 server framework over `Net` sockets. An application is a
+`Map` built with `Web.app()` holding routes, middleware, static
+mounts and config; handlers are functions `Request -> Map` (response
+map) built with the helpers below.
+
+**Request** (record, imported unqualified after `use Web.`):
+
+| field | type | meaning |
+|---|---|---|
+| `method` | `Text` | request method as received |
+| `path` | `Text` | percent-decoded path (always starts `/`) |
+| `query` | `Map[Text, Text]` | decoded query parameters (`+` = space, last duplicate wins) |
+| `params` | `Map[Text, Text]` | path parameters (`:name` segments) |
+| `headers` | `Map[Text, Text]` | header names lowercased |
+| `body` | `Text` | body trimmed to `Content-Length` |
+
+**Application API:**
+
+```
+Web.app() as Map
+Web.get/post/put/patch/del(app, pattern, handler) as Map
+Web.middleware(app, mw) as Map        # mw(req, next) -> response
+Web.mount_static(app, prefix, dir) as Map
+Web.serve(app, host, port) as Void    # blocks; prints the bound port
+Web.match_route(app, path, method)   # exact method wins; else first
+                                    # path match carries "allow" (405)
+```
+
+- Routing matches percent-decoded segments in registration order;
+  `:name` segments capture into `params`; trailing slashes are
+  ignored. A path match with the wrong method yields **405** with an
+  `Allow` header; no match falls through to static mounts, then 404.
+- Responses: `response/text/html/json/redirect/not_found/
+  bad_request/internal_error/add_header/cors` helpers. Handlers MUST
+  return a response map (`{"status": Int, "headers": Map, "body":
+  Text}`); anything else becomes a 500.
+- Middleware run in registration order around the matched handler;
+  `next(req)` continues the chain. `Web.cors(origin)` answers
+  `OPTIONS` preflights (204) and adds CORS headers otherwise.
+- Parsing utilities are exported for tests: `parse_request`,
+  `parse_query`, `percent_decode`, `split_path`, `format_response`.
+  Malformed requests produce 400 (413/431 for size limits, 408 on
+  read timeout); handler faults become 500 and never crash the
+  server.
+- Limits (configurable in `app()["config"]`): header block 16 KiB,
+  body 1 MiB defaults. `Content-Length` accounting is in BYTES.
+- `Transfer-Encoding` is rejected (no chunked); no keep-alive
+  (every response sends `Connection: close`); no TLS in 0.1 —
+  terminate TLS at a reverse proxy. One request is served at a time
+  per process; this is a correctness-first framework for tools and
+  services, not a high-concurrency server.
+- Routing caveat: a literal `%2F` stays inside its segment (segments
+  are decoded after splitting).
+
+**Not in 0.1.** WebSockets, HTTP/2, streaming request bodies,
+keep-alive, server-side sessions/cookies helpers, templating.
+
+### 12.13 JSON API layer (`use API.`)
+
+Envelope and validation helpers over `Web` (§12.12):
+
+```
+API.ok(data) / API.created(data) / API.no_content()
+API.fail(status, code, message)      # generic error envelope
+API.bad_request/unauthorized/forbidden/not_found/conflict/
+    server_error(message)
+API.body_json(req) as Any            # "" body -> {}; bad JSON faults (kind "json")
+API.body_object(req) as Map          # non-object raises "API: ..."
+API.body_array(req) as List[Any]     # non-array raises "API: ..."
+API.path_param(req, name) as Text    # missing raises "API: ..."
+API.query_int(req, name, fallback)   # missing/invalid -> fallback (lenient)
+API.missing_fields(obj, fields)      # absent-or-null names; never raises
+API.require(cond, message)           # raise "API: ..." unless cond
+API.errors()                         # FIRST middleware (see below)
+```
+
+- Envelopes: success `{"ok": true, "data": ...}`, error
+  `{"ok": false, "error": {"code": "...", "message": "..."}}`.
+- `API.errors()` converts JSON parse faults (kind `json`) and this
+  module's `"API: "`-prefixed validation faults into **400**
+  envelopes; all other faults are re-raised and become 500s via
+  `Web`. Register it first: `Web.middleware(a, API.errors())`.
+- The `"API: "` prefix is the module's error channel (POORIA
+  `raise "text"` always produces kind `error`; kinds cannot be set
+  from library code) - it is part of this section's contract.
+
+**Not in 0.1.** Authentication/authorization primitives, pagination
+helpers, content negotiation, OpenAPI generation.
+
+### 12.14 Database (`use DB.`)
+
+A persistent key-value store implemented in POORIA on the page/WAL
+format documented in `examples/database-readiness/README.md` and
+summarized in `lib/DB.por`. Storage readiness - not a DBMS.
+
+```
+DB.open(path as Text) as Db        # create-or-recover; locks path+".lock"
+DB.close(db as Db) as Void         # flush, release lock
+DB.put(db, key, val) as Bool       # val: List[Int] bytes
+DB.get(db, key) as List[Any]       # [1, value] | [0, []] | [-1, []] corrupt
+DB.delete(db, key) as Bool
+DB.keys(db) as List[Any]           # every key, sorted (committed index;
+                                   # in-transaction puts not yet visible)
+DB.begin/commit/rollback(db) as Void
+DB.integrity(db) as List[Any]      # [ok_pages, bad_pages]
+DB.last_recovery as Int            # page images replayed by the last open()
+DB.make_record/record_ok/record_value   # record format v1 helpers
+```
+
+- **Process safety**: `open` takes an exclusive `Files.lock`
+  (§12.5) on `path + ".lock"` with a 2 s timeout and raises
+  `"DB: database is locked by another process: ..."` on failure; a
+  second `open` of the same path in one process raises
+  `"DB: already open in this process: ..."`. `close` releases both.
+  Concurrent writers are rejected, never queued.
+- **Transactions**: `begin` starts a transaction; uncommitted page
+  images live in memory; `commit` makes the WAL durable first, then
+  applies the index, then writes pages durably (redo order);
+  `rollback` discards them. Calls outside a transaction raise.
+- **Update/delete**: both rebuild the affected page (§12.14 page
+  format) and re-point the index entries of every record the
+  rebuild moves, so sibling keys on the same page stay reachable.
+- **Recovery**: `open` replays committed WAL images (idempotent
+  redo), truncates a torn tail, and checkpoints the log to empty;
+  the replayed count is exposed as `DB.last_recovery`.
+- **Records (format v1)**: `[version u8=1][klen u16][vlen u16]
+  [key][value][crc32]`. `record_ok` rejects unknown versions,
+  length mismatches and CRC failures; `get` on a corrupt record
+  returns `[-1, []]` - never a partial value.
+- **Limits**: page 4096 B; keys/values sized to fit a page; 64-bucket
+  hash index; single writer; no queries, secondary indexes,
+  compaction, replication or fairness guarantees on lock waits.
+- Non-transactional `put` writes pages directly (no WAL redo path).
+
+**Not in 0.1.** SQL, cursors/scan API, TTL, backups, multi-writer
+concurrency.
 
 ## 13. Compatibility policy
 

@@ -120,6 +120,7 @@ static int run_curl(char *const argv[], const HttpOpts *opts, int fail_http,
   cargv[c++] = (char *)"--silent";
   cargv[c++] = (char *)"--show-error";
   cargv[c++] = (char *)"--location";
+  cargv[c++] = (char *)"--globoff"; /* never glob {}[] in URLs */
   cargv[c++] = (char *)"--max-time";
   cargv[c++] = tbuf;
   cargv[c++] = (char *)"--connect-timeout";

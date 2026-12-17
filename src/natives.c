@@ -1546,6 +1546,21 @@ static Value n_fs_env_get(VM *vm, Value *args, int argc) {
   return val_obj(str_new(vm, v ? v : "", v ? (int)strlen(v) : 0));
 }
 
+static Value n_fs_lock(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_lock", 0, "Text"); return val_nil(); }
+  if (args[1].tag != VAL_INT || args[1].i < 0) {
+    bad_arg(vm, "fs_lock", 1, "Int >= 0"); return val_nil();
+  }
+  return val_bool(fs_lock(((Str *)args[0].o)->bytes, (int)args[1].i) == 0);
+}
+
+static Value n_fs_unlock(VM *vm, Value *args, int argc) {
+  (void)argc;
+  if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_unlock", 0, "Text"); return val_nil(); }
+  return val_bool(fs_unlock(((Str *)args[0].o)->bytes) == 0);
+}
+
 static Value n_fs_env_set(VM *vm, Value *args, int argc) {
   (void)argc;
   if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "fs_env_set", 0, "Text"); return val_nil(); }
@@ -2257,6 +2272,7 @@ static const NativeEntry TABLE[] = {
   {"fs_temp_file", n_fs_temp_file, 0}, {"fs_temp_dir", n_fs_temp_dir, 0},
   {"fs_cwd", n_fs_cwd, 0}, {"fs_is_symlink", n_fs_is_symlink, 1},
   {"fs_env_get", n_fs_env_get, 1}, {"fs_env_set", n_fs_env_set, 2},
+  {"fs_lock", n_fs_lock, 2}, {"fs_unlock", n_fs_unlock, 1},
   /* math */
   {"sqrt", n_sqrt, 1}, {"sin", n_sin, 1}, {"cos", n_cos, 1}, {"tan", n_tan, 1},
   {"exp", n_exp, 1}, {"log", n_log, 1}, {"pow", n_pow, 2}, {"atan2", n_atan2, 2},

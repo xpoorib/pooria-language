@@ -48,6 +48,15 @@ native fs_env_get(name as Text) as Text.
 
 native fs_env_set(name as Text, value as Text) as Void.
 
+# Advisory exclusive file locks (spec 12.5). lock() creates the file
+# if needed, retries up to timeout_ms (0 = one try) and returns true
+# when the lock is held (re-locking the same path in this process is
+# a no-op that also returns true). unlock() releases it; lock files
+# are never deleted. Cross-process exclusive; see spec for the
+# POSIX/Windows semantics and the "do not touch lock files" caveat.
+native fs_lock(path as Text, timeout_ms as Int) as Bool.
+native fs_unlock(path as Text) as Bool.
+
 function read(path as Text) as Text
   return read_file(path).
 end
@@ -150,4 +159,11 @@ function env_or(name as Text, fallback as Text) as Text
     return fallback.
   end
   return v.
+end
+function lock(path as Text, timeout_ms as Int) as Bool
+  return fs_lock(path, timeout_ms).
+end
+
+function unlock(path as Text) as Bool
+  return fs_unlock(path).
 end

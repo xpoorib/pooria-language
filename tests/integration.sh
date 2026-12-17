@@ -1085,5 +1085,124 @@ export POR_DB_TMP="$TMP"
 check "db-persist-write" 0 "wrote 3 records" $POR run examples/database-readiness/persist_write.por
 check "db-persist-read" 0 "$(printf 'alpha=first record\nbeta=second record\ngamma=tx record\nintegrity ok=2 bad=0\nALL OK')" $POR run examples/database-readiness/persist_read.por
 
+# --- Web framework: live HTTP round trip (background server) -----------
+cat > "$TMP/web_server.por" <<'POR_EOF'
+use Web.
+let a be Web.app().
+Web.get(a, "/hello", function(req as Request) as Map[Any, Any]
+  return Web.json(200, {"msg": "hi", "name": Web.query_get(req, "name", "world")}).
+end).
+Web.get(a, "/items/:id", function(req as Request) as Map[Any, Any]
+  return Web.text("item " + req.params["id"]).
+end).
+Web.post(a, "/echo", function(req as Request) as Map[Any, Any]
+  return Web.json(200, Web.json_body(req)).
+end).
+Web.serve(a, "127.0.0.1", 0).
+POR_EOF
+cat > "$TMP/web_client.por" <<'POR_EOF'
+use HTTP.
+use Conversion.
+use Files.
+let base as Text be "http://127.0.0.1:" + Files.env_or("POR_WEB_PORT", "0").
+let r1 be HTTP.get(base + "/hello?name=pooria").
+let r2 be HTTP.get(base + "/items/42").
+let r3 be HTTP.post(base + "/echo", "{\"k\": 7}").
+let r4 be HTTP.get(base + "/nope").
+let r5 be HTTP.post(base + "/hello", "").
+print(to_text(Conversion.expect_int(r1["status"])) + " " + Conversion.expect_text(r1["body"])).
+print(to_text(Conversion.expect_int(r2["status"])) + " " + Conversion.expect_text(r2["body"])).
+print(to_text(Conversion.expect_int(r3["status"])) + " " + Conversion.expect_text(r3["body"])).
+print(to_text(Conversion.expect_int(r4["status"]))).
+print(to_text(Conversion.expect_int(r5["status"]))).
+POR_EOF
+"$POR" run "$TMP/web_server.por" > "$TMP/web_server.log" 2>&1 &
+WEB_PID=$!
+web_port=""
+for _ in $(seq 1 50); do
+  web_port=$(tr -d '\r' < "$TMP/web_server.log" 2>/dev/null | sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -1)
+  if [ -n "$web_port" ]; then break; fi
+  sleep 0.1
+done
+if [ -z "$web_port" ]; then
+  fail=$((fail+1))
+  echo "FAIL web-live: server never printed a port"
+  sed -n 1,5p "$TMP/web_server.log"
+else
+  export POR_WEB_PORT="$web_port"
+  check "web-live-roundtrip" 0 "$(printf '200 {"msg":"hi","name":"pooria"}\n200 item 42\n200 {"k":7}\n404\n405')" $POR run "$TMP/web_client.por"
+  unset POR_WEB_PORT
+fi
+kill "$WEB_PID" 2>/dev/null
+wait "$WEB_PID" 2>/dev/null
+
+# --- api-readiness: full CRUD stack (Web + API + DB), bg server ------
+API_DB_DIR="$TMP/apidb"
+rm -rf "$API_DB_DIR"; mkdir -p "$API_DB_DIR"
+export POR_API_DB="$API_DB_DIR"
+nohup "$POR" run examples/api-readiness/server.por > "$TMP/api-server.log" 2>&1 &
+APISRV=$!
+for _ in $(seq 1 60); do
+  grep -q listening "$TMP/api-server.log" 2>/dev/null && break
+  sleep 0.2
+done
+if ! grep -q listening "$TMP/api-server.log" 2>/dev/null; then
+  echo "FAIL server (api-crud) start"; cat "$TMP/api-server.log"; fail=$((fail+1))
+else
+  API_PORT=$(tr -d '\r' < "$TMP/api-server.log" | sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -1)
+  if POR_API_PORT="$API_PORT" "$POR" run examples/api-readiness/client.por > "$TMP/api-crud.out" 2>&1; then
+    if [ "$(cat "$TMP/api-crud.out")" = "$(printf '201 1\n201 2\n200 2\n200 Keyboard\n200 69\n200 69\n204\n404\n400\n400\n404\n200 up')" ]; then
+      echo "ok server (api-crud, full CRUD lifecycle)"; pass=$((pass+1))
+    else
+      echo "FAIL transcript (api-crud)"; cat "$TMP/api-crud.out"
+      echo "--- api server log:"; cat "$TMP/api-server.log"; fail=$((fail+1))
+    fi
+  else
+    echo "FAIL run client (api-crud)"; cat "$TMP/api-crud.out"
+    echo "--- api server log:"; cat "$TMP/api-server.log"; fail=$((fail+1))
+  fi
+fi
+kill "$APISRV" 2>/dev/null; wait "$APISRV" 2>/dev/null
+unset POR_API_DB POR_API_PORT
+
+# --- cross-process file lock (spec 12.5) -------------------------------
+cat > "$TMP/lock_holder.por" <<'POR_EOF'
+use Files.
+use Time.
+let p as Text be Files.env_or("POR_LOCK_PATH", ".").
+if Files.lock(p, 0) then
+  print("held").
+else
+  print("failed").
+end
+Time.sleep(8000).
+Files.unlock(p).
+print("released").
+POR_EOF
+cat > "$TMP/lock_try.por" <<'POR_EOF'
+use Files.
+let p as Text be Files.env_or("POR_LOCK_PATH", ".").
+print(to_text(Files.lock(p, 0))).
+POR_EOF
+export POR_LOCK_PATH="$TMP/lockprobe"
+"$POR" run "$TMP/lock_holder.por" > "$TMP/lock_holder.log" 2>&1 &
+LOCK_PID=$!
+held=""
+for _ in $(seq 1 50); do
+  held=$(head -1 "$TMP/lock_holder.log" 2>/dev/null)
+  if [ -n "$held" ]; then break; fi
+  sleep 0.1
+done
+check "fs-lock-holder" 0 "held" cat "$TMP/lock_holder.log" /dev/null
+if [ "$held" = "held" ]; then
+  check "fs-lock-cross-process" 0 "false" $POR run "$TMP/lock_try.por"
+fi
+kill "$LOCK_PID" 2>/dev/null
+wait "$LOCK_PID" 2>/dev/null
+if [ "$held" = "held" ]; then
+  check "fs-lock-after-release" 0 "true" $POR run "$TMP/lock_try.por"
+fi
+unset POR_LOCK_PATH
+
 echo "integration: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
