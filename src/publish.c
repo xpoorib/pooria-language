@@ -36,6 +36,9 @@ typedef struct {
 static const PackExclude k_exclude[] = {
     {".pooria", 1}, {".git", 1}, {"dist", 1}, {"node_modules", 1},
     {"pooria.lock", 0}, {".gitignore", 0},
+    /* third-party build-time sources and CI metadata are not part of a
+     * package's POORIA surface (repos keep them for toolchain builds) */
+    {"vendor", 1}, {".github", 1},
 };
 
 static int pack_skip(const char *name, int is_dir, int at_root) {
