@@ -15,6 +15,18 @@ families.
 
 ### Added
 
+- **Official package registry** (`registry/` in this repository): static
+  tree (`index.json`, package/versions metadata, `.ppkg` artifacts) for
+  `por install … --registry https://raw.githubusercontent.com/xpoorib/pooria-language/main/registry`;
+  validated with `por validate` and installed end-to-end in a fresh
+  project (install → `por verify` → run).
+- **Real packages**: `framework` 0.1.0 (pooria-framework),
+  `pooriadb` 0.1.0 (pooria-db), `ecosystem` 0.1.0 (pooria-ecosystem),
+  packed by `por publish`; release `packages-0.1.0` published with
+  honest per-package requirements (stock toolchain vs native-linked
+  builds).
+
+
 - **Web framework** (spec §12.12, `lib/Web.por`): routing with
   `:params`, middleware chains, static files, response helpers,
   CORS, request limits (16 KB / 1 MB / 5 s → 431/413/408),

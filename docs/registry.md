@@ -93,8 +93,10 @@ the directory). The same validators run in
 the project manifest so subsequent commands behave identically.
 
 > **Note:** the default repository above is the intended public
-> registry, but it may not exist yet. Until it does, run your own
-> registry (below) and pass `--registry`.
+> registry, but it may not exist yet. Until it does, the official
+> interim registry is committed in this repository at `registry/` —
+> pass `--registry https://raw.githubusercontent.com/xpoorib/pooria-language/main/registry`
+> (see README §Packages), or run your own registry (below).
 
 ## Caching and offline
 

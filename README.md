@@ -108,6 +108,43 @@ Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**.
 All three layers are exercised end-to-end by `api-crud` in
 `tests/integration.sh`.
 
+## Releases
+
+| release | contents |
+|---|---|
+| [`packages-0.1.0`](https://github.com/xpoorib/pooria-language/releases/tag/packages-0.1.0) | installable **`framework`**, **`pooriadb`**, **`ecosystem`** packages — packed with `por publish`, installed and verified before publication |
+
+The packages are built from the component repositories:
+[pooria-framework](https://github.com/xpoorib/pooria-framework) ·
+[pooria-db](https://github.com/xpoorib/pooria-db) ·
+[pooria-ecosystem](https://github.com/xpoorib/pooria-ecosystem)
+(each carries its own release notes and toolchain build).
+
+## Packages
+
+The official registry tree ships **in this repository** at
+[`registry/`](registry/) — `index.json` + package metadata + `.ppkg`
+artifacts, the static layout documented in `docs/registry.md`, served
+via `raw.githubusercontent.com`:
+
+```sh
+REG=https://raw.githubusercontent.com/xpoorib/pooria-language/main/registry
+por install framework --registry $REG
+por install pooriadb  --registry $REG
+por install ecosystem --registry $REG
+por verify
+```
+
+| package | version | from | on the stock `por` toolchain |
+|---|---|---|---|
+| `framework` | 0.1.0 | pooria-framework | **runs**: `framework.config()` → `framework.create()`, security-header middleware; DB/auth paths need the framework build (`bin/por-pf`) |
+| `pooriadb` | 0.1.0 | pooria-db | installs + verifies; **importing** needs a PooriaDB-linked runtime (repo `make`) |
+| `ecosystem` | 0.1.0 | pooria-ecosystem | installs + verifies; **importing** needs the ecosystem toolchain build (native extension) |
+
+Evidence: `por publish` → `por validate` → fresh-project
+install/verify/run all green (`make test`, including the 69-check
+package suite). Experimental, pre-1.0 — not production-certified.
+
 ## Testing
 
 ```sh
