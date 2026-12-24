@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="../docs/assets/pooria-logo.png" alt="POORIA" width="360">
+</p>
+
 # POORIA Language Support for VS Code
 
 Language support for [POORIA](../spec/POORIA.md) — syntax highlighting,

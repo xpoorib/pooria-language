@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/pooria-logo.png" alt="POORIA" width="360">
+</p>
+
 # Getting started with POORIA
 
 ## Build
