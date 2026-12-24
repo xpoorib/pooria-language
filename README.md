@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/pooria-logo.png" alt="POORIA" width="440">
+</p>
+
 # POORIA
 
 **POORIA** is a general-purpose, statically-typed programming language with its

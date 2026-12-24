@@ -1,17 +1,19 @@
 # Changelog
 
 All notable changes to POORIA are recorded here. The project is
-pre-1.0 (`por --version` → `pooria 0.1.0`); there are **no published
-releases**, and the compatibility policy for the pre-1.0 period is
-spec §13. History before this pull request lives in merged PRs
-#1–#14 and is summarized in `docs/PHASE_TRACKER.md`.
+pre-1.0 (`por --version` → `pooria 0.1.0`); the language itself has
+**no versioned release** — the only published release so far is the
+package release [`packages-0.1.0`](https://github.com/xpoorib/pooria-language/releases/tag/packages-0.1.0)
+(framework/pooriadb/ecosystem). The compatibility policy for the
+pre-1.0 period is spec §13. History before this pull request lives in
+merged PRs #1–#19 and is summarized in `docs/PHASE_TRACKER.md`.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Entries are only written once a change is verified by the test suites
 (`make test`, `make test-asan`) and by CI on all three platform
 families.
 
-## [Unreleased] — open as PR #18
+## [Unreleased]
 
 ### Added
 
@@ -25,7 +27,10 @@ families.
   packed by `por publish`; release `packages-0.1.0` published with
   honest per-package requirements (stock toolchain vs native-linked
   builds).
-
+- **Repository branding**: the official POORIA logo ships at
+  `docs/assets/pooria-logo.png` (README header, extension README) and
+  replaces the VS Code extension icon (`vscode/media/icon.png`,
+  256×256).
 
 - **Web framework** (spec §12.12, `lib/Web.por`): routing with
   `:params`, middleware chains, static files, response helpers,
