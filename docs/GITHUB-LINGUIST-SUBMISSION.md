@@ -92,7 +92,10 @@ upstream `samples/POORIA/`:
 | `samples/POORIA/fibonacci.pooria` | here (= `bench/fib.por`) | function declarations, recursion |
 | `samples/POORIA/wordcount.pooria` | here (= `examples/wordcount.por`) | `use` imports, Strings/Collections/Maps, functions returning `Map[Text, Int]` |
 
-All three compile and run with `./por run` (enforced by
+`samples/POORIA/stats.por` additionally demonstrates the legacy
+`.por` format locally; it is **not** copied upstream (Linguist
+classifies `.por` as Portugol). All samples compile and run with
+`./por run` (enforced by
 `tests/examples.sh` in this repo's CI). They are intentionally not
 "Hello world" tutorials, per upstream's samples guidance, and each is
 far below diff-view size limits.

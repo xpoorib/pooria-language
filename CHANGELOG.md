@@ -25,6 +25,9 @@ families.
   `samples/POORIA/*.pooria`; the prepared upstream submission pack is
   `docs/GITHUB-LINGUIST-SUBMISSION.md`. (`.por` itself is claimed by
   Portugol in Linguist, so it cannot classify POORIA files.)
+  Both extensions are presented consistently across the README, spec,
+  VS Code extension (language registration, file watcher, LSP index/import
+  resolution, build naming) and samples.
 
 - **Official package registry** (`registry/` in this repository): static
   tree (`index.json`, package/versions metadata, `.ppkg` artifacts) for
