@@ -64,7 +64,7 @@ async function runPor(
 ): Promise<number | null> {
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.languageId !== 'pooria') {
-    void vscode.window.showErrorMessage('POORIA: open a .por file first.');
+    void vscode.window.showErrorMessage('POORIA: open a .por/.pooria file first.');
     return null;
   }
   const file = editor.document.uri.fsPath;
@@ -122,7 +122,7 @@ async function checkFile(): Promise<void> {
 async function buildFile(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) return;
-  const out = editor.document.uri.fsPath.replace(/\.por$/, '.pbc');
+  const out = editor.document.uri.fsPath.replace(/\.(por|pooria)$/, '.pbc');
   const compiler = await getCompiler();
   if (!compiler) return;
   await runPor(['build'], { postFile: ['-o', out], progressTitle: 'POORIA: building…' });
@@ -252,7 +252,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: 'file', language: 'pooria' }],
     synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher('**/*.por'),
+      fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{por,pooria}'),
       configurationSection: CONFIG,
     },
     outputChannel: output,

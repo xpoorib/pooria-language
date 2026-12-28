@@ -86,7 +86,7 @@ done
 # Linguist samples: every samples/POORIA/*.pooria must run, and the
 # .pooria extension must work end-to-end (direct run + extensionless
 # sibling import resolving the .pooria fallback).
-for f in samples/POORIA/*.pooria; do
+for f in samples/POORIA/*.pooria samples/POORIA/*.por; do
   [ -e "$f" ] || continue
   if "$POR" run "$f" >"$TMP/out" 2>"$TMP/err"; then
     ok

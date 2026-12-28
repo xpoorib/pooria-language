@@ -37,16 +37,22 @@ make                    # builds ./por with gcc
 ```
 
 ```sh
-por run   <file.por>    # compile and execute
+por run   <file.por|.pooria>    # compile and execute
 por run   <file.pbc>    # execute verified bytecode
-por build <file.por>    # compile to a .pbc file (verifies on load)
-por check <file.por>    # parse + analyze + verify, don't run
-por test  [paths...]    # run *_test.por programs (see --help)
+por build <file.por|.pooria>    # compile to a .pbc file (verifies on load)
+por check <file.por|.pooria>    # parse + analyze + verify, don't run
+por test  [paths...]    # run *_test.por|*_test.pooria programs (see --help)
 por fmt   [--check] <p> # format source in place; comments preserved
-por dis   <file>        # disassemble .por or .pbc
+por dis   <file>        # disassemble .por/.pooria or .pbc
 por repl                 # REPL
 por version
 ```
+
+> Source files use either the `.por` extension (all existing code, including
+> the standard library in `lib/*.por`) or the canonical `.pooria` extension.
+> Every command above accepts both, and extensionless imports
+> (`use "helpers".`) resolve either (`.pooria` tried first). `.pooria` is the
+> extension prepared for GitHub Linguist — see `docs/GITHUB-LINGUIST-SUBMISSION.md`.
 
 ```sh
 por init my-app         # new project (pooria.json, src/main.pooria, lock)

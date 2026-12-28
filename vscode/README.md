@@ -65,13 +65,14 @@ highlighting, navigation, formatting and lexer diagnostics.
 POORIA 0.1 has **no manifest file** — this extension does not invent one.
 The convention (from the spec) is:
 
-- a project is a folder of `.por` files; `main.por` is the usual entry point;
+- a project is a folder of `.por`/`.pooria` files; `main.por` (this
+  extension's scaffold) or `main.pooria` (`por init`) is the usual entry point;
 - modules are imported with `use "relative/path".` (sibling or relative,
-  `.por` optional) and standard-library modules with `use Math.`;
+  `.por`/`.pooria` optional) and standard-library modules with `use Math.`;
 - imported members are used **qualified**: `helpers.triple(4)`, `Math.sqrt(2.0)`
   (spec §8, rule 3). Bare record type names (`Point { … }`) also work.
 
-The workspace is scanned on start; every `.por` file participates in
+The workspace is scanned on start; every `.por`/`.pooria` file participates in
 cross-file navigation and completion.
 
 ## Security & privacy
