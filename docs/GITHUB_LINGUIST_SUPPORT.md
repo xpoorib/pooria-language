@@ -23,7 +23,7 @@ the last state may be claimed as "official recognition".
 |---|---|
 | Entry in `languages.yml`, `language_id` omitted initially | draft ready (insert between `Pony` and `Portugol`, case-insensitive name order) |
 | TextMate grammar via `script/add-grammar` (Docker required) | grammar ready; **script needs Docker — unavailable in this sandbox** (local blocker) |
-| ≥1 sample, non-tutorial, small enough for diff view | ready (`examples/showcase.por`, `examples/stats.por`) |
+| ≥1 sample, non-tutorial, small enough for diff view | ready (`examples/showcase.pooria`, `examples/stats.pooria`) |
 | **Shared extension:** ≥2 samples per language for `.por` | POORIA ready; Portugol's existing samples presumed present (verify at submission) |
 | **Usage: ≥2000 indexed files for the extension in the last year, excluding forks** | **NOT MET — hard blocker.** Honest counts (GitHub Search API, 2026-12-14): `extension:por` = **32,608 files** (overwhelmingly Portugol); `extension:por pooria` = **0**; POORIA sources exist only in `xpoorib/pooria-language` (**26 `.por` files**, forks excluded by policy) |
 | PR template + in-the-wild search link | template cannot be truthfully filled today (no third-party usage to link) |

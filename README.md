@@ -32,7 +32,7 @@ to_int to_num`.
 
 ```sh
 make                    # builds ./por with gcc
-./por run examples/fizzbuzz.por
+./por run examples/fizzbuzz.pooria
 ./por repl              # interactive REPL (declarations persist)
 ```
 
@@ -87,15 +87,15 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 
 ## Examples
 
-- `examples/fizzbuzz.por` — control flow
-- `examples/wordcount.por` — strings, maps, sorting
-- `examples/stats.por` — functions, lists, `Int → Num` widening
+- `examples/fizzbuzz.pooria` — control flow
+- `examples/wordcount.pooria` — strings, maps, sorting
+- `examples/stats.pooria` — functions, lists, `Int → Num` widening
 - `examples/framework-readiness/` — Web framework proof (spec §12.12)
 - `examples/database-readiness/` — storage engine proof (spec §12.14)
 - `examples/api-readiness/` — full JSON CRUD API on Web + API + DB
 
 ```sh
-./por run examples/wordcount.por
+./por run examples/wordcount.pooria
 ```
 
 ## The application stack
@@ -104,7 +104,7 @@ POORIA ships its own **framework + REST layer + database** — a web
 service runs with no Node, Python, or external server:
 
 ```sh
-./por run examples/api-readiness/server.por
+./por run examples/api-readiness/server.pooria
 # listening on http://127.0.0.1:<port>
 ```
 

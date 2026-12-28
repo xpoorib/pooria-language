@@ -76,7 +76,7 @@ The last three are the application stack — a whole web service runs
 in POORIA alone:
 
 ```sh
-por run examples/api-readiness/server.por    # JSON CRUD API
+por run examples/api-readiness/server.pooria    # JSON CRUD API
 # listening on http://127.0.0.1:<port>
 ```
 

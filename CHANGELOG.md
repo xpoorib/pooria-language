@@ -17,6 +17,13 @@ families.
 
 ### Added
 
+- **Repository sources migrated to `.pooria`**: `examples/`, `bench/`
+  and `fuzz/corpus/src/` programs renamed from `.por` to `.pooria`
+  (all operative references in tests, scripts, README and docs
+  updated; the embedded standard library in `lib/*.por` and the VS
+  Code test fixtures intentionally keep `.por`). This seeds real-world
+  `.pooria` usage in this repository ahead of the Linguist
+  submission; both extensions remain fully supported everywhere.
 - **`.pooria` source extension** (GitHub Linguist preparation): every
   `por` command now accepts `.pooria` alongside the existing `.por`
   (run/check/build/fmt/lint/doc/test collection and extensionless

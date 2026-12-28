@@ -229,20 +229,20 @@ fi
 FM="$TMP/fm"
 FM_POR="$(cd "$(dirname "$POR")" && pwd)/por"
 mkdir -p "$FM"
-cp examples/*.por "$FM/"
+cp examples/*.pooria "$FM/"
 if $POR fmt "$FM" > "$TMP/fm.out" 2>&1; then fm_rc=0; else fm_rc=$?; fi
 fm_ok=1
 [ "$fm_rc" = 0 ] || fm_ok=0
 # every formatted example still checks and is already canonical
-for f in "$FM"/*.por; do
+for f in "$FM"/*.pooria; do
   $POR check "$f" >/dev/null 2>&1 || { echo "fmt: check failed for $f"; fm_ok=0; }
 done
 $POR fmt --check "$FM" >/dev/null 2>&1 || { echo "fmt: not idempotent"; fm_ok=0; }
 # run output must be unchanged by formatting
 for name in fizzbuzz showcase stats wordcount; do
   a="$TMP/fm_orig_$name.txt"; b="$TMP/fm_new_$name.txt"
-  ( cd examples && "../$POR" run $name.por ) > "$a" 2>&1 || true
-  ( cd "$FM" && "$FM_POR" run $name.por ) > "$b" 2>&1 || true
+  ( cd examples && "../$POR" run $name.pooria ) > "$a" 2>&1 || true
+  ( cd "$FM" && "$FM_POR" run $name.pooria ) > "$b" 2>&1 || true
   cmp -s "$a" "$b" || { echo "fmt: run output changed for $name"; fm_ok=0; }
 done
 if [ "$fm_ok" = 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); fi
@@ -693,7 +693,7 @@ check "pbc-bad-magic" 1 "(ignore)" $POR run "$PB/bad.pbc"
 mkdir -p "$PB/dir.pbc"
 check "pbc-dir-suffix" 1 "(ignore)" $POR run "$PB/dir.pbc"
 check "pbc-dir-suffix-dis" 1 "(ignore)" $POR dis "$PB/dir.pbc"
-"$POR" build examples/fizzbuzz.por -o "$PB/real.pbc" >/dev/null 2>&1
+"$POR" build examples/fizzbuzz.pooria -o "$PB/real.pbc" >/dev/null 2>&1
 head -c 8 "$PB/real.pbc" > "$PB/cut8.pbc"
 check "pbc-truncated8" 1 "(ignore)" $POR run "$PB/cut8.pbc"
 head -c 20 "$PB/real.pbc" > "$PB/cut20.pbc"
@@ -842,7 +842,7 @@ check "files-expansion" 0 "$(printf 'a/b\nx/y/w\n.\n3\ntrue\nabc\nfalse\nfalse\n
 
 # --- framework readiness PoC: live server (config/router/middleware/JSON)
 if command -v curl >/dev/null 2>&1; then
-  POR_APP_PORT=0 POR_APP_MAX=7 $POR run examples/framework-readiness/app.por \
+  POR_APP_PORT=0 POR_APP_MAX=7 $POR run examples/framework-readiness/app.pooria \
     > "$TMP/poc.log" 2>&1 &
   POC_PID=$!
   poc_port=""
@@ -881,7 +881,7 @@ fi
 
 # config precedence: file overlay, environment wins
 mkdir -p "$TMP/poccfg"
-cp examples/framework-readiness/config.por "$TMP/poccfg/config.por"
+cp examples/framework-readiness/config.pooria "$TMP/poccfg/config.pooria"
 printf 'host=0.0.0.0\nport=9999\nmax_requests=5\n' > "$TMP/poccfg/app.cfg"
 cat > "$TMP/poccfg/cfgtest.por" <<'EOF'
 use "config".
@@ -1043,9 +1043,9 @@ EOF
 check "binary-utf8-fault" 1 "(ignore)" $POR run "$TMP/binbad3.por"
 
 # --- database readiness (examples/database-readiness) ------------------
-check "db-readiness" 0 "$(printf '1 create: 4096 bytes\n2 page: 1 row-one\n3 record: ok=true value=v\n4 reopen: alice counter=42\n5 index: page=1 slot=1\n6 tx: commit=true rollback_absent=true\n7 recovery: replayed=2 crashkey=survived\n7b torn tail: replayed=0 crashkey=survived\n8 integrity: ok=2 bad_before=0 bad_after_corrupt=1\nALL OK')" $POR run "examples/database-readiness/demo.por"
+check "db-readiness" 0 "$(printf '1 create: 4096 bytes\n2 page: 1 row-one\n3 record: ok=true value=v\n4 reopen: alice counter=42\n5 index: page=1 slot=1\n6 tx: commit=true rollback_absent=true\n7 recovery: replayed=2 crashkey=survived\n7b torn tail: replayed=0 crashkey=survived\n8 integrity: ok=2 bad_before=0 bad_after_corrupt=1\nALL OK')" $POR run "examples/database-readiness/demo.pooria"
 # every file in the example must compile on its own too
-for f in examples/database-readiness/*.por; do
+for f in examples/database-readiness/*.pooria; do
   if $POR check "$f" >/dev/null 2>&1; then
     pass=$((pass+1))
   else
@@ -1082,8 +1082,8 @@ check "buffers-slice-range" 1 "(ignore)" $POR run "$TMP/bufbad2.por"
 
 # --- database persistence across PROCESSES -----------------------------
 export POR_DB_TMP="$TMP"
-check "db-persist-write" 0 "wrote 3 records" $POR run examples/database-readiness/persist_write.por
-check "db-persist-read" 0 "$(printf 'alpha=first record\nbeta=second record\ngamma=tx record\nintegrity ok=2 bad=0\nALL OK')" $POR run examples/database-readiness/persist_read.por
+check "db-persist-write" 0 "wrote 3 records" $POR run examples/database-readiness/persist_write.pooria
+check "db-persist-read" 0 "$(printf 'alpha=first record\nbeta=second record\ngamma=tx record\nintegrity ok=2 bad=0\nALL OK')" $POR run examples/database-readiness/persist_read.pooria
 
 # --- Web framework: live HTTP round trip (background server) -----------
 cat > "$TMP/web_server.por" <<'POR_EOF'
@@ -1140,7 +1140,7 @@ wait "$WEB_PID" 2>/dev/null
 API_DB_DIR="$TMP/apidb"
 rm -rf "$API_DB_DIR"; mkdir -p "$API_DB_DIR"
 export POR_API_DB="$API_DB_DIR"
-nohup "$POR" run examples/api-readiness/server.por > "$TMP/api-server.log" 2>&1 &
+nohup "$POR" run examples/api-readiness/server.pooria > "$TMP/api-server.log" 2>&1 &
 APISRV=$!
 for _ in $(seq 1 60); do
   grep -q listening "$TMP/api-server.log" 2>/dev/null && break
@@ -1150,7 +1150,7 @@ if ! grep -q listening "$TMP/api-server.log" 2>/dev/null; then
   echo "FAIL server (api-crud) start"; cat "$TMP/api-server.log"; fail=$((fail+1))
 else
   API_PORT=$(tr -d '\r' < "$TMP/api-server.log" | sed -n 's/.*127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' | head -1)
-  if POR_API_PORT="$API_PORT" "$POR" run examples/api-readiness/client.por > "$TMP/api-crud.out" 2>&1; then
+  if POR_API_PORT="$API_PORT" "$POR" run examples/api-readiness/client.pooria > "$TMP/api-crud.out" 2>&1; then
     if [ "$(cat "$TMP/api-crud.out")" = "$(printf '201 1\n201 2\n200 2\n200 Keyboard\n200 69\n200 69\n204\n404\n400\n400\n404\n200 up')" ]; then
       echo "ok server (api-crud, full CRUD lifecycle)"; pass=$((pass+1))
     else
