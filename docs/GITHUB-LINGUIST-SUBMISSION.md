@@ -88,9 +88,9 @@ upstream `samples/POORIA/`:
 
 | upstream path | source in this repo | demonstrates |
 |---|---|---|
-| `samples/POORIA/fizzbuzz.pooria` | `samples/POORIA/fizzbuzz.pooria` here (= `examples/fizzbuzz.por`) | loops, conditionals, `print` |
-| `samples/POORIA/fibonacci.pooria` | here (= `bench/fib.por`) | function declarations, recursion |
-| `samples/POORIA/wordcount.pooria` | here (= `examples/wordcount.por`) | `use` imports, Strings/Collections/Maps, functions returning `Map[Text, Int]` |
+| `samples/POORIA/fizzbuzz.pooria` | `samples/POORIA/fizzbuzz.pooria` here (= `examples/fizzbuzz.pooria`) | loops, conditionals, `print` |
+| `samples/POORIA/fibonacci.pooria` | here (= `bench/fib.pooria`) | function declarations, recursion |
+| `samples/POORIA/wordcount.pooria` | here (= `examples/wordcount.pooria`) | `use` imports, Strings/Collections/Maps, functions returning `Map[Text, Int]` |
 
 `samples/POORIA/stats.por` additionally demonstrates the legacy
 `.por` format locally; it is **not** copied upstream (Linguist

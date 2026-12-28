@@ -11,7 +11,7 @@ queries.
 Run it:
 
 ```sh
-por run examples/database-readiness/demo.por
+por run examples/database-readiness/demo.pooria
 ```
 
 The cross-process persistence proof runs via `tests/integration.sh`
@@ -27,7 +27,7 @@ must print `ALL OK`).
 | 2 | Page creation and reading (4096-byte slotted pages) | `DB.page_new`/`DB.page_get` |
 | 3 | Record serialization/deserialization (length-prefixed + CRC) | `DB.make_record`/`DB.record_ok` |
 | 4 | Persistent key-value storage surviving process restart | `DB.put`/`DB.get`, demo step 4 |
-| 4b | **Separate-process** reopen + recovery (write in one `por run`, read in another) | `persist_write.por` → `persist_read.por`, integration `db-persist-*` |
+| 4b | **Separate-process** reopen + recovery (write in one `por run`, read in another) | `persist_write.pooria` → `persist_read.pooria`, integration `db-persist-*` |
 | 4c | Exclusive cross-process lock + double-open guard | `DB.open` (`Files.lock` on `path + ".lock"`, spec 12.5/12.14) |
 | 5 | Basic index (64-bucket hash → page/slot) | `DB.idx_put`/`DB.idx_get` |
 | 6 | Transaction commit and rollback (buffered pages + stashed index ops) | `DB.begin`/`DB.commit`/`DB.rollback` |
@@ -57,8 +57,8 @@ must print `ALL OK`).
 
 - `lib/DB.por` — the engine (standard library; format documented
   below and in spec §12.14).
-- `demo.por` — the 10-step proof (integration-asserted transcript).
-- `persist_write.por` / `persist_read.por` — the two-process
+- `demo.pooria` — the 10-step proof (integration-asserted transcript).
+- `persist_write.pooria` / `persist_read.pooria` — the two-process
   persistence proof.
 
 ## Honest limitations

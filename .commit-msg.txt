@@ -1,0 +1,23 @@
+feat(repo): migrate examples/bench/fuzz sources to .pooria extension
+
+Seeds real .pooria usage in this repository ahead of the GitHub
+Linguist submission (see docs/GITHUB-LINGUIST-SUBMISSION.md):
+every program under examples/ (incl. api-readiness,
+database-readiness, framework-readiness), bench/ and
+fuzz/corpus/src/ renamed .por -> .pooria (git mv, contents
+unchanged apart from filename mentions in comments).
+
+All operative references updated: tests/examples.sh and
+tests/integration.sh globs/paths, bench/run.sh (+ generated
+.target.pooria) and bench/README.md, README.md, docs/GETTING_STARTED,
+docs/ASYNC_RUNTIME, docs/GITHUB-LINGUIST-* and the examples'
+own READMEs/comments. Historical audit documents
+(ENGINEERING_AUDIT/ROADMAP) intentionally keep the old names.
+
+Deliberately NOT renamed: lib/*.por (embedded stdlib sources,
+tools/embed.py), vscode test fixtures, and samples/POORIA/stats.por
+- the .por format remains fully supported everywhere (compiler,
+fmt/lint/doc/test walks, extensionless imports) and those keep
+exercising it, including in the test suites.
+
+make test rc=0 (659/149/112/69/26/124).
