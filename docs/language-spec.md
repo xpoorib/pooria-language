@@ -637,8 +637,9 @@ use_stmt := "use" ( IDENT | STRING ) "."
 ```
 
 * `use Math.` imports the standard-library module `Math`.
-* `use "helpers".` imports the sibling file `helpers.por` (a path relative
-  to the importing file, `.por` optional).
+* `use "helpers".` imports the sibling file `helpers.pooria` (or
+  `helpers.por`) (a path relative to the importing file, extension
+  optional; `.pooria` is tried first, then `.por`).
 * `use name.` also resolves to a package installed by `por install`
   (lock-pinned; see `docs/package-manager.md`).
 
