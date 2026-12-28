@@ -101,11 +101,10 @@ classifies `.por` as Portugol). All samples compile and run with
 far below diff-view size limits.
 
 **Sample license statement for the upstream PR:** the samples are
-written for this project and are released under the MIT License
-(same license as `vscode/LICENSE` in this repository). *Pre-submission
-task for the owner:* this repository currently has no root `LICENSE`
-file — add one (MIT recommended) before opening the upstream PR so
-the statement is unambiguous repo-wide.
+written for this project and are released under the MIT License.
+The repository root now carries an MIT `LICENSE` (same text as
+`vscode/LICENSE`), so GitHub reports the repository license and the
+statement is unambiguous repo-wide.
 
 ## Exact steps to open the upstream PR
 
