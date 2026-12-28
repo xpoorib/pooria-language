@@ -108,12 +108,15 @@ static int cmd_check(const char *path) {
 
 /* ---- por lint / por doc / por clean (audit O-2) ---------------------- */
 
-/* Recursively collect files whose name ends with `suffix` (depth-capped,
- * symlinks never followed - same hardening as fmt/test walks). */
+/* Recursively collect files whose name ends with `suffix` or `suffix2`
+ * (depth-capped, symlinks never followed - same hardening as fmt/test
+ * walks). The second suffix is the canonical POORIA source extension
+ * ".pooria" alongside the legacy ".por" (see
+ * docs/GITHUB-LINGUIST-SUBMISSION.md). */
 typedef int (*por_walk_fn)(const char *path, void *ud);
 
 static int walk_collect(const char *dir, int depth, const char *suffix,
-                        char ***out, int *n, int *cap) {
+                        const char *suffix2, char ***out, int *n, int *cap) {
   if (depth > 64) return 0;
   DIR *d = opendir(dir);
   if (!d) return -1;
@@ -126,7 +129,7 @@ static int walk_collect(const char *dir, int depth, const char *suffix,
     snprintf(full, dn, "%s/%s", dir, e->d_name);
     if (fs_is_symlink(full)) { free(full); continue; }
     if (fs_is_dir(full)) {
-      if (walk_collect(full, depth + 1, suffix, out, n, cap) != 0) {
+      if (walk_collect(full, depth + 1, suffix, suffix2, out, n, cap) != 0) {
         free(full);
         closedir(d);
         return -1;
@@ -136,7 +139,12 @@ static int walk_collect(const char *dir, int depth, const char *suffix,
     }
     size_t sl = strlen(e->d_name);
     size_t su = strlen(suffix);
-    if (sl > su && strcmp(e->d_name + sl - su, suffix) == 0) {
+    int name_match = sl > su && strcmp(e->d_name + sl - su, suffix) == 0;
+    if (!name_match && suffix2) {
+      size_t su2 = strlen(suffix2);
+      name_match = sl > su2 && strcmp(e->d_name + sl - su2, suffix2) == 0;
+    }
+    if (name_match) {
       if (*n == *cap) {
         *cap = *cap ? *cap * 2 : 32;
         *out = por_realloc(*out, (size_t)*cap * sizeof(char *));
@@ -150,12 +158,13 @@ static int walk_collect(const char *dir, int depth, const char *suffix,
   return 0;
 }
 
-static char **collect_files(const char *path, const char *suffix, int *n) {
+static char **collect_files(const char *path, const char *suffix,
+                            const char *suffix2, int *n) {
   *n = 0;
   int cap = 0;
   char **list = NULL;
   if (fs_is_dir(path)) {
-    if (walk_collect(path, 0, suffix, &list, n, &cap) != 0) {
+    if (walk_collect(path, 0, suffix, suffix2, &list, n, &cap) != 0) {
       fprintf(stderr, "pooria: cannot read directory '%s'\n", path);
       for (int i = 0; i < *n; i++) free(list[i]);
       free(list);
@@ -260,7 +269,7 @@ static int cmd_lint(int argc, char **argv) {
   int total_findings = 0, files = 0, io_err = 0;
   for (int i = 0; i < npaths; i++) {
     int n = 0;
-    char **list = collect_files(paths[i], ".por", &n);
+    char **list = collect_files(paths[i], ".por", ".pooria", &n);
     if (!list) { io_err = 1; continue; }
     for (int k = 0; k < n; k++) {
       int f = lint_file(list[k]);
@@ -413,7 +422,7 @@ static int cmd_doc(int argc, char **argv) {
   int rc = 0;
   for (int i = 0; i < npaths && rc == 0; i++) {
     int n = 0;
-    char **list = collect_files(paths[i], ".por", &n);
+    char **list = collect_files(paths[i], ".por", ".pooria", &n);
     if (!list) { rc = 2; break; }
     for (int k = 0; k < n; k++) {
       if (doc_file(list[k], out) != 0) { rc = 2; break; }
@@ -652,7 +661,8 @@ int main(int argc, char **argv) {
     if (!out) {
       snprintf(buf, sizeof buf, "%s", argv[2]);
       char *dot = strrchr(buf, '.');
-      if (dot && strcmp(dot, ".por") == 0) strcpy(dot, ".pbc");
+      if (dot && (strcmp(dot, ".por") == 0 || strcmp(dot, ".pooria") == 0))
+        strcpy(dot, ".pbc");
       else strncat(buf, ".pbc", sizeof buf - strlen(buf) - 1);
       out = buf;
     }

@@ -309,12 +309,17 @@ static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
     if (!file_text && !strchr(base, '.')) {
-      /* try adding .por */
-      char *cand2 = por_alloc(strlen(cand) + 5);
-      sprintf(cand2, "%s.por", cand);
-      file_text = read_file_or_null(cand2, &src_name);
-      if (file_text) { free(cand); cand = cand2; }
-      else free(cand2);
+      /* try adding a source extension: canonical ".pooria" first, then
+       * the legacy ".por" (both accepted; see
+       * docs/GITHUB-LINGUIST-SUBMISSION.md) */
+      static const char *const exts[2] = { ".pooria", ".por" };
+      for (int e = 0; e < 2 && !file_text; e++) {
+        char *cand2 = por_alloc(strlen(cand) + strlen(exts[e]) + 1);
+        sprintf(cand2, "%s%s", cand, exts[e]);
+        file_text = read_file_or_null(cand2, &src_name);
+        if (file_text) { free(cand); cand = cand2; }
+        else free(cand2);
+      }
     }
     if (!file_text) {
       diags_add(&cs->errs, NULL, line, col, "cannot load module \"%s\"", path);
@@ -363,7 +368,8 @@ static ModuleInfo *use_hook(void *ud, const char *name, const char *path,
     base = base ? base + 1 : (src_name ? src_name : path);
     snprintf(display_buf, sizeof display_buf, "%s", base);
     char *dot = strrchr(display_buf, '.');
-    if (dot && strcmp(dot, ".por") == 0) *dot = 0;
+    if (dot && (strcmp(dot, ".por") == 0 || strcmp(dot, ".pooria") == 0))
+      *dot = 0;
     display = display_buf;
   }
 

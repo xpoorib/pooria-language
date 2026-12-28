@@ -83,5 +83,26 @@ for f in examples/api-readiness/*.por; do
   fi
 done
 
+# Linguist samples: every samples/POORIA/*.pooria must run, and the
+# .pooria extension must work end-to-end (direct run + extensionless
+# sibling import resolving the .pooria fallback).
+for f in samples/POORIA/*.pooria; do
+  [ -e "$f" ] || continue
+  if "$POR" run "$f" >"$TMP/out" 2>"$TMP/err"; then
+    ok
+  else
+    bad "run $f: $(head -2 "$TMP/err" | tr '\n' ' ')"
+  fi
+done
+
+mkdir -p "$TMP/exttest"
+printf 'function answer() as Int\n  return 42.\nend\n' > "$TMP/exttest/util.pooria"
+printf 'use "util".\nprint(util.answer()).\n' > "$TMP/exttest/main.pooria"
+if "$POR" run "$TMP/exttest/main.pooria" 2>/dev/null | grep -q '^42$'; then
+  ok
+else
+  bad ".pooria extension import fallback"
+fi
+
 echo "examples: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
