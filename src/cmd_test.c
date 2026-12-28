@@ -47,7 +47,8 @@ static int walk_dir(const char *dir, int depth, Vec *out) {
     } else if (fs_is_dir(path)) {
       errs += walk_dir(path, depth + 1, out);
       free(path);
-    } else if (has_suffix(path, "_test.por")) {
+    } else if (has_suffix(path, "_test.por") ||
+               has_suffix(path, "_test.pooria")) {
       vec_push(out, path); /* owned */
     } else {
       free(path);

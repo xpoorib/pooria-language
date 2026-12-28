@@ -31,6 +31,12 @@ print("hello, POORIA").
 ./por repl               # interactive REPL
 ```
 
+> Source files may use either the `.por` extension (all existing code) or
+> the canonical `.pooria` extension — every `por` command accepts both,
+> and extensionless imports (`use "helpers".`) resolve either. `.pooria`
+> is the extension prepared for GitHub Linguist; see
+> `docs/GITHUB-LINGUIST-SUBMISSION.md`.
+
 ## The syntax in 30 seconds
 
 - **Statements end with `.`** — including `end.` only where a

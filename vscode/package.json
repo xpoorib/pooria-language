@@ -142,7 +142,7 @@
         "pooria.check.onSave": {
           "type": "boolean",
           "default": true,
-          "description": "Run `por check` when a .por file is saved."
+          "description": "Run `por check` when a .por/.pooria file is saved."
         },
         "pooria.check.onType": {
           "type": "boolean",

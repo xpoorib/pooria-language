@@ -17,6 +17,15 @@ families.
 
 ### Added
 
+- **`.pooria` source extension** (GitHub Linguist preparation): every
+  `por` command now accepts `.pooria` alongside the existing `.por`
+  (run/check/build/fmt/lint/doc/test collection and extensionless
+  import fallback, which tries `.pooria` then `.por`). Existing `.por`
+  code is unchanged and keeps working. Samples live in
+  `samples/POORIA/*.pooria`; the prepared upstream submission pack is
+  `docs/GITHUB-LINGUIST-SUBMISSION.md`. (`.por` itself is claimed by
+  Portugol in Linguist, so it cannot classify POORIA files.)
+
 - **Official package registry** (`registry/` in this repository): static
   tree (`index.json`, package/versions metadata, `.ppkg` artifacts) for
   `por install … --registry https://raw.githubusercontent.com/xpoorib/pooria-language/main/registry`;
