@@ -1,8 +1,0 @@
-.venv/
-__pycache__/
-*.pyc
-*.log
-tests/*.png
-tests/*.pem
-winagent-audit.log
-.env
