@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../docs/assets/pooria-logo.png" alt="POORIA" width="360">
+  <img src="media/pooria-logo.png" alt="POORIA" width="360">
 </p>
 
 # POORIA Language Support for VS Code

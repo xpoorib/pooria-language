@@ -17,6 +17,14 @@ families.
 
 ### Added
 
+- **VS Code extension 0.1.1 Marketplace preparation**: both `.por`
+  and `.pooria` registered consistently (language registration,
+  watcher, LSP scan/import resolution, build naming); README logo
+  ships inside the package (`vscode/media/pooria-logo.png`); publish
+  workflow `.github/workflows/vscode-publish.yml` prepared for
+  Trusted Publishing (OIDC, `workflow_dispatch` + `vscode-v*` tags).
+  Publishing itself awaits the publisher's one-time Trusted
+  Publishing configuration on the Marketplace.
 - **Repository sources migrated to `.pooria`**: `examples/`, `bench/`
   and `fuzz/corpus/src/` programs renamed from `.por` to `.pooria`
   (all operative references in tests, scripts, README and docs

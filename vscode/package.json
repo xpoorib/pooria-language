@@ -2,7 +2,7 @@
   "name": "pooria-language-support",
   "displayName": "POORIA Language Support",
   "description": "Syntax highlighting, IntelliSense, diagnostics, navigation, formatting and compiler integration for the POORIA programming language.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "pooria",
   "license": "MIT",
   "icon": "media/icon.png",
