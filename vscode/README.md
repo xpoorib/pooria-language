@@ -8,11 +8,28 @@ Language support for [POORIA](../spec/POORIA.md) — syntax highlighting,
 completion, navigation, diagnostics from the real `por` compiler, formatting,
 snippets and project commands.
 
-> **Status: 0.1.0 (first release).** Everything below is honest about what is
+> **Status: 0.1.1.** Everything below is honest about what is
 > implemented and what is not. See [docs/FEATURE_STATUS.md](docs/FEATURE_STATUS.md)
 > for the per-feature checklist with test evidence, and
 > [docs/COMPILER_CHANGES.md](docs/COMPILER_CHANGES.md) for the compiler work
 > some features wait on.
+
+## Install
+
+**From the `.vsix` in this repository (works today):** download
+[`pooria-language-support-0.1.1.vsix`](pooria-language-support-0.1.1.vsix)
+(SHA-256 `47f06af97e68b777ab1e5e1eba0053da02513101c4187e033a027b5c5ce25a7d`),
+then in VS Code open the **Extensions** view, click the `…` menu →
+**Install from VSIX…**, and select the file. Syntax highlighting works
+immediately; diagnostics/completion/formatting call your `por`
+compiler (build it with `make` at the repository root).
+
+**Rebuild it yourself:** `npm ci && npm run gen:stdlib && npm run package`
+produces `pooria-language-support-0.1.1.vsix` in this directory.
+
+**Marketplace:** publishing via Trusted Publishing (OIDC) is prepared
+in `.github/workflows/vscode-publish.yml` and activates once the
+publisher configures Trusted Publishing for this repository.
 
 ## What you get
 

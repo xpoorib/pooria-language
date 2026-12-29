@@ -17,6 +17,10 @@ families.
 
 ### Added
 
+- **Installable VSIX committed**: `vscode/pooria-language-support-0.1.1.vsix`
+  is now in the repository so anyone can install the extension manually
+  (VS Code → Extensions → Install from VSIX…); README install sections
+  added (root + `vscode/README.md`).
 - **VS Code extension 0.1.1 Marketplace preparation**: both `.por`
   and `.pooria` registered consistently (language registration,
   watcher, LSP scan/import resolution, build naming); README logo
