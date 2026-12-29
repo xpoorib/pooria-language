@@ -1,0 +1,72 @@
+name: Publish VS Code extension
+
+# Publishes vscode/ to the Visual Studio Marketplace using Trusted
+# Publishing (OIDC) — no PAT secret is stored in this repository.
+#
+# One-time Marketplace setup by the publisher owner (see
+# docs/GITHUB-LINGUIST-SUBMISSION.md is unrelated; this is the
+# Azure DevOps publisher portal):
+#   1. Ensure publisher "pooria" exists at
+#      https://marketplace.visualstudio.com/manage/publishers/pooria
+#   2. On that publisher, configure Trusted Publishing for GitHub:
+#      repository xpoorib/pooria-language, workflow file
+#      vscode-publish.yml.
+#   3. Run this workflow manually (workflow_dispatch) or by pushing
+#      a tag vscode-v* (see on.push.tags below).
+#
+# PAT fallback (only if Trusted Publishing is not configured): the
+# repository owner adds the publish step themselves with the token
+# taken from a runtime secret — never hard-code it here:
+#   - run: npx --yes @vscode/vsce@4.1.1 publish
+#     env: { VSCE_PAT: "${{ secrets.VSCE_PAT }}" }   # owner-managed secret
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "vscode-v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vscode
+    steps:
+      - uses: actions/checkout@v4
+
+      # Extension tests execute the real compiler (compiler.test.ts
+      # asserts the binary exists), mirroring the CI vscode job.
+      - name: Build compiler
+        working-directory: .
+        run: make
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vscode/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate stdlib catalog and compile
+        run: npm run gen:stdlib && npm run compile
+
+      - name: Test extension
+        run: npm test
+
+      - name: Package VSIX (kept as a workflow artifact)
+        run: npx --yes @vscode/vsce@4.1.1 package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pooria-language-support-vsix
+          path: vscode/*.vsix
+
+      - name: Publish to the VS Code Marketplace (OIDC trusted publishing)
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc

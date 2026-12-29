@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1 — 2026-12-28
+
+Marketplace packaging preparation: `.pooria` is now registered
+alongside `.por` everywhere in the extension (language registration,
+file watcher, LSP workspace scan and import resolution, build
+output naming), the README logo ships inside the package
+(`media/pooria-logo.png`), and a GitHub Actions workflow
+(`.github/workflows/vscode-publish.yml`) is ready for Trusted
+Publishing (OIDC) releases. No functional changes to the language
+server or grammar.
+
 ## 0.1.0 — 2026-12-13
 
 First release of the POORIA language extension.
