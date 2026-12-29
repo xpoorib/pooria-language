@@ -666,3 +666,28 @@ run the integration suite with `bash`.
   likely suspects: request-body read path or response write on
   MSYS2 sockets, or CRLF in server-generated port/log text
   elsewhere. Do NOT weaken the transcript assertions to get green.
+
+---
+
+## 2026-12-29 — Installable .vsix committed in-repo (PR opened)
+
+- **Implemented**: rebuilt `pooria-language-support-0.1.1.vsix` fresh
+  from this tree (compiler `make`, `npm ci`, `gen:stdlib`); committed
+  the 1,248,355-byte package (430 files) at
+  `vscode/pooria-language-support-0.1.1.vsix` so anyone can install
+  manually (VS Code → Extensions → Install from VSIX…). `.gitignore`
+  keeps other `*.vsix` build outputs ignored but unignores the
+  release file. Install sections added to root README and
+  `vscode/README.md`; SHA-256
+  `47f06af97e68b777ab1e5e1eba0053da02513101c4187e033a027b5c5ce25a7d`
+  recorded in both READMEs. Root CHANGELOG synced.
+- **Tests executed**: VS Code `npm test` — 89 passing; VSIX contents
+  inspected (publisher `pooria`, version 0.1.1, extensions
+  `.por`+`.pooria`, compiled client/server, stdlib, icon/logo,
+  grammar, snippets; no secrets/local paths).
+- **Status**: pushed to `arena/6de9e846-pooria-language` (`2c35b60`,
+  rebased onto `d19fd01` after #26 merged); PR opened against `main`.
+  Marketplace publishing still pending owner Trusted Publishing
+  configuration — unchanged, not claimed.
+- **Known limitations**: binary artifact in git (deliberate, owner
+  requested); rebuild recipe in `vscode/README.md`.
