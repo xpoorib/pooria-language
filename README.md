@@ -80,7 +80,7 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 | CLI (`por`) + REPL | ✅ |
 | Package manager | ✅ `init/install/remove/update/list/search/info/verify/publish/validate`, lockfile, SHA-256 integrity, offline cache, local+remote registries |
 | Automated tests | ✅ 659 language unit + 149 package unit checks; 112 integration + 69 package-manager E2E + 21 examples + 124 spec tests; 8-target fuzz smoke |
-| Platforms | ✅ Linux (Ubuntu) + Windows (MSYS2 UCRT64/MinGW-w64) — both green in CI on every push; macOS expected (POSIX paths) but untested; MSVC not supported |
+| Platforms | ✅ Linux (Ubuntu, gcc + Clang) + Windows (MSYS2 UCRT64/MinGW-w64) + macOS — all green in CI on every push; MSVC not supported |
 | VS Code extension | ✅ syntax grammar, diagnostics, completion, hover, go-to-definition/references, snippets — 89 tests, own CI job |
 | Standalone LSP (`por lsp`), debugger, language-level networking | ❌ not yet (see ROADMAP.md) |
 | Self-hosting | ❌ not yet (staged plan in ROADMAP.md — never claimed before demonstrated) |

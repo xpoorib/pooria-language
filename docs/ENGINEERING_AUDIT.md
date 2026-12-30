@@ -605,3 +605,44 @@ compile error (spec only promises numeric coercion).
 | `make test-asan` | exit 0, 0 findings |
 | Phase 1 suite re-run post-refactor | green (hoisting touched sema order; all prior tests pass) |
 | Manual runs | mutual recursion `true/false`; `Any+2.5 → 3.5`, `Any+3 → 4.0`, `Any<10 → true` |
+
+---
+
+## 3. Follow-up audit (2026-12-30)
+
+Scope: the long-standing Windows CI failures, cross-platform
+reliability, and a component sweep (lexer/parser/sema/codegen/
+verifier/VM/GC/stdlib/REPL/package manager). Each defect below
+has regression tests; CI run 52796984725 is green on all 7 jobs
+including Windows MSYS2 and macOS.
+
+- **M-8 (Windows curl path) — resolved.** Root cause: the HTTP
+  client delegated http:// to a curl subprocess with temp files
+  under `$TEMP`; MSYS2's POSIX `TEMP=/tmp` resolves to different
+  files for native `por.exe` and MSYS2 `curl.exe`, divorcing
+  request/response bodies (Windows `web-live-roundtrip` +
+  `api-crud` failures). http:// now uses the in-process socket
+  client (no subprocess/temp files); https:// keeps curl (argv,
+  no shell) with a native `GetTempPathA` temp dir on Windows.
+- **SIGPIPE process death**: POSIX `send` to a closed peer killed
+  the process (exit 141) instead of raising a catchable `net`
+  fault. Fixed with `MSG_NOSIGNAL`/`SO_NOSIGPIPE` (A/B verified).
+- **Arena list growth O(n^2)**: exact-size growth retained every
+  abandoned AST array — a 20k-element literal peaked at ~1.6 GB
+  RSS, 100k was OOM-killed before verifier rejection. Geometric
+  growth via `arena_reserve` (same sites in parser + sema symtab).
+- **JSON.stringify** emitted invalid `inf`/`-nan`; now `null`.
+  Removed an out-of-range `(long long)` cast path in `jdump_num`.
+- **Duplicate parser diagnostic** after lexer-error tokens.
+- **`to_int` saturation / semver truncation**: out-of-range
+  integers are now rejected (ERANGE + range checks) instead of
+  silently clamping/wrapping.
+- **LLP64**: `(1L << 31)` chunk-size guard was negative on
+  Windows and rejected every chunked response.
+
+Verified sound, no change: bytecode verifier (339 mutated .pbc
+files x run/dis = 678 executions, zero crashes/hangs), GC root
+marking (iterative, cycle-safe), zip extraction path safety,
+parser/VM/JSON depth limits, formatter idempotence on all repo
+sources, UTF-8 code-point string semantics, closure capture
+semantics, checked-overflow integer arithmetic.

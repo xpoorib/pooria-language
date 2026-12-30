@@ -88,6 +88,44 @@ families.
 
 ### Fixed
 
+- **HTTP client: native `http://` transport; Windows CI green** —
+  `http_request_mem` delegated http:// to a curl subprocess with
+  temp files under `$TEMP`. MSYS2 exports `TEMP=/tmp` (POSIX),
+  which native `por.exe` and MSYS2 `curl.exe` resolve to different
+  files, so request/response bodies diverged (root cause of the
+  long-standing Windows `web-live-roundtrip` + `api-crud`
+  failures: server logged `invalid JSON body (byte 0)`, client
+  received an empty body). http:// is now served by the in-process
+  socket client (redirects, chunked/Content-Length bodies);
+  https keeps curl with a native `GetTempPathA` temp dir on
+  Windows. Regression tests: `http-native`, `http-native-nocurl`.
+- **Net: send to a closed peer faults instead of SIGPIPE death** —
+  POSIX `send` to an RST-closed socket killed the process (exit
+  141, no catchable fault). Now `MSG_NOSIGNAL` / `SO_NOSIGPIPE`.
+  Regression test: `net-sigpipe-survival`.
+- **Compiler: arena list growth is geometric (was O(n^2) memory)** —
+  exact-size AST list growth retained every abandoned array: a
+  20k-element literal peaked at ~1.6 GB RSS and 100k elements was
+  OOM-killed before the verifier could reject it. `arena_reserve`
+  doubles capacity (20k now peaks at 10 MB with the same graceful
+  verifier rejection). Regression tests: `biglist-5000`,
+  `biglist-20k-verifier`.
+- **JSON: non-finite numbers stringify as `null`** — `inf`/`-nan`
+  tokens are not valid JSON and did not round-trip; also removed
+  an out-of-range `(long long)` cast path in `jdump_num`.
+  Regression test: `json-nonfinite`.
+- **Parser: no duplicate diagnostic after a lexer error** — an
+  out-of-range integer literal produced both the lexer error and
+  a parser "found invalid character" cascade. Regression test:
+  `diag-single`.
+- **`to_int` / semver constraints: out-of-range integers are
+  rejected, not silently clamped/truncated** — `to_int` saturated
+  via unchecked `strtoll` ERANGE; semver constraint components
+  truncated via `(int)strtol`. Regression tests: `toint-range`,
+  `tests/pkg.c` semver cases.
+- **HTTP chunk-size guard is LLP64-safe** — `(1L << 31)` is
+  negative on Windows (32-bit `long`) and rejected the first
+  chunk of every chunked response.
 - **Sema: captured locals boxed as the wrong variable** —
   `Binding.param_idx` was left `0` by `memset`, so a captured local
   set `param_captured[0]`, the prologue boxed parameter 0, and the
