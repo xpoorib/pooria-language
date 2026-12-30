@@ -865,8 +865,10 @@ attempt
   for i in [1, 2, 3, 4, 5, 6, 7, 8] do
     set big to big + big.
   end
-  Net.tcp_send(c, big).
-  Net.tcp_send(c, big).
+  for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] do
+    Net.tcp_send(c, big).
+    Time.sleep(50).
+  end
   print("sent-without-fault").
 rescue e as Error
   print("survived: caught " + e.kind).
@@ -963,8 +965,11 @@ if [ -z "$http_port" ]; then
 else
   export POR_HTTP_PORT="$http_port"
   check "http-native" 0 "$(printf '200 hello world\n200 landed\n200 hello')" $POR run "$TMP/httpraw_client.por"
-  # The native http:// client needs no curl binary: with an empty
-  # PATH it must still complete the request (5th server connection).
+  # The native http:// client needs no curl binary: with a PATH
+  # containing no curl it must still complete the request (5th
+  # server connection). /ucrt64/bin is kept so the MinGW runtime
+  # DLLs for por.exe itself load on Windows (no curl lives there);
+  # the entry is nonexistent-and-harmless on Linux/macOS.
   mkdir -p "$TMP/emptybin"
   cat > "$TMP/httpnocurl.por" <<'EOF'
 use HTTP.
@@ -974,7 +979,7 @@ let r be HTTP.get("http://127.0.0.1:" + Files.env_or("POR_HTTP_PORT", "0") + "/s
 print(to_text(Conversion.expect_int(r["status"])) + " " + Conversion.expect_text(r["body"])).
 EOF
   POR_ABS="$PWD/${POR#./}"
-  check "http-native-nocurl" 0 "200 hello" env PATH="$TMP/emptybin" "$POR_ABS" run "$TMP/httpnocurl.por"
+  check "http-native-nocurl" 0 "200 hello" env PATH="$TMP/emptybin:/ucrt64/bin" "$POR_ABS" run "$TMP/httpnocurl.por"
   unset POR_HTTP_PORT
 fi
 kill "$RAWSRV" 2>/dev/null
