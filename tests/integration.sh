@@ -797,6 +797,27 @@ check "biglist-5000" 0 "5000" $POR run "$TMP/biglist5k.por"
 "$PYTHON" -c "print('let xs be [' + ','.join(['1']*20000) + '].')" > "$TMP/biglist20k.por"
 check "biglist-20k-verifier" 1 "(ignore)" $POR check "$TMP/biglist20k.por"
 
+# to_int must fault on out-of-range text, not silently clamp to
+# LLONG_MAX/LLONG_MIN (strtoll ERANGE). Exact bounds still parse.
+cat > "$TMP/toint.por" <<'EOF'
+attempt
+  print(to_text(to_int("99999999999999999999999"))).
+  print("no fault hi").
+rescue e as Error
+  print("caught hi " + e.kind).
+end
+attempt
+  print(to_text(to_int("-99999999999999999999999"))).
+  print("no fault lo").
+rescue e as Error
+  print("caught lo " + e.kind).
+end
+print(to_text(to_int("9223372036854775807"))).
+print(to_text(to_int("-9223372036854775808"))).
+print(to_text(to_int("2147483648"))).
+EOF
+check "toint-range" 0 "$(printf 'caught hi fault\ncaught lo fault\n9223372036854775807\n-9223372036854775808\n2147483648')" $POR run "$TMP/toint.por"
+
 # --- Net module (spec 12.9): loopback behaviour a single-threaded
 # --- program can observe deterministically ------------------------------
 cat > "$TMP/net1.por" <<'EOF'

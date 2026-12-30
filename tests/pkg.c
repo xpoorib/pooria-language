@@ -143,6 +143,18 @@ static void test_semver(void) {
   semver_parse("1.0.0-alpha", &a);
   semver_parse("1.0.0", &b);
   CHECK(semver_cmp(&a, &b) < 0, "prerelease < release");
+  /* Out-of-range components are rejected, never truncated into a
+   * garbage-but-valid version/constraint (registry metadata is
+   * untrusted input). */
+  {
+    char rerr[128];
+    CHECK(ver_range_valid(">=9999999999.0.0", rerr, sizeof rerr) != 0,
+          "overflow constraint component accepted");
+    CHECK(ver_range_valid(">=2147483647.0.0", rerr, sizeof rerr) == 0,
+          "max-int constraint component rejected");
+    CHECK(semver_parse("9999999999.0.0", &v) != 0,
+          "overflow version component accepted");
+  }
 
   struct { const char *range, *ver; int want; } cases[] = {
       {"", "1.2.3", 1},          {"*", "9.9.9", 1},
