@@ -583,13 +583,15 @@ static int decode_chunked(const char *p, size_t n, Buf *out,
   size_t i = 0;
   for (;;) {
     if (i >= n) return url_err(err, errsz, "truncated chunked body");
-    long sz = 0;
+    long long sz = 0;
     int digits = 0;
     while (i < n && hex_val(p[i]) >= 0) {
       sz = sz * 16 + hex_val(p[i]);
       digits++;
       i++;
-      if (sz > (1L << 31)) return url_err(err, errsz, "chunk size absurd in response");
+      /* long long + LL literal: on LLP64 Windows, (1L << 31) is
+       * negative and this guard fired on the first chunk. */
+      if (sz > 2147483647LL) return url_err(err, errsz, "chunk size absurd in response");
     }
     if (!digits) return url_err(err, errsz, "bad chunk size in response");
     while (i < n && p[i] != '\n') i++; /* chunk extensions */
