@@ -215,6 +215,13 @@ int por_tcp_connect(const char *host, int port, int timeout_ms,
 #else
     if (fl >= 0) (void)fcntl(s, F_SETFL, fl);
 #endif
+#ifdef SO_NOSIGPIPE
+    {
+      int nosig = 1;
+      (void)setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, (const char *)&nosig,
+                       sizeof nosig);
+    }
+#endif
     rc = (int)s;
   }
   if (rc < 0 && err && errsz) {
@@ -249,8 +256,27 @@ int por_tcp_accept(int handle, int timeout_ms, char *err, size_t errsz) {
     if (err && errsz) set_err(err, errsz, "accept failed");
     return -1;
   }
+#ifdef SO_NOSIGPIPE
+  {
+    int nosig = 1;
+    (void)setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, (const char *)&nosig,
+                     sizeof nosig);
+  }
+#endif
   return (int)c;
 }
+
+/* Sending to a peer that already closed must surface as an EPIPE
+ * error the caller can fault on, not as a process-killing SIGPIPE
+ * (the Net contract promises catchable faults). MSG_NOSIGNAL is
+ * Linux/glibc; SO_NOSIGPIPE (set at connect/accept below) covers
+ * macOS/BSD; Windows has no SIGPIPE. */
+#if defined(__linux__) && !defined(MSG_NOSIGNAL)
+#define MSG_NOSIGNAL 0x4000 /* value in <sys/socket.h> on Linux */
+#endif
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 
 long por_tcp_send(int handle, const char *data, size_t len,
                   char *err, size_t errsz) {
@@ -262,7 +288,7 @@ long por_tcp_send(int handle, const char *data, size_t len,
   por_sock s = (por_sock)handle;
   size_t done = 0;
   while (done < len) {
-    long n = send(s, data + done, (int)(len - done), 0);
+    long n = send(s, data + done, (int)(len - done), MSG_NOSIGNAL);
     if (n < 0) {
 #ifdef _WIN32
       int e = WSAGetLastError();

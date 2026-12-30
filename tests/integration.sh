@@ -817,6 +817,34 @@ end
 EOF
 check "net-loopback" 0 "$(printf 'port true\ntrue\ncaught net\ncaught net\ntrue\ncaught net')" $POR run "$TMP/net1.por"
 
+# Sending into a peer that closed must raise a catchable net fault,
+# never kill the process with SIGPIPE (POSIX default disposition).
+cat > "$TMP/sigpipe.por" <<'EOF'
+use Net.
+use Time.
+let srv be Net.tcp_listen("127.0.0.1", 0, 4).
+let port be Net.tcp_local_port(srv).
+let c be Net.tcp_connect("127.0.0.1", port, 2000).
+let a be Net.tcp_accept(srv, 2000).
+Net.tcp_close(a).
+Time.sleep(300).
+attempt
+  let big as Text be "payload".
+  for i in [1, 2, 3, 4, 5, 6, 7, 8] do
+    set big to big + big.
+  end
+  Net.tcp_send(c, big).
+  Net.tcp_send(c, big).
+  print("sent-without-fault").
+rescue e as Error
+  print("survived: caught " + e.kind).
+end
+Net.tcp_close(c).
+Net.tcp_close(srv).
+print("done").
+EOF
+check "net-sigpipe-survival" 0 "$(printf 'survived: caught net\ndone')" $POR run "$TMP/sigpipe.por"
+
 # --- HTTP module (spec 12.9): file target + response map + scheme guard
 printf 'hello from fixture' > "$TMP/http_body.txt"
 cat > "$TMP/httpf.por" <<EOF
