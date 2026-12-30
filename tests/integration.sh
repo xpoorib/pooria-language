@@ -758,6 +758,19 @@ end
 EOF
 check "json-errors" 0 "$(printf 'caught json\ncaught json\ncaught json')" $POR run "$TMP/json3.por"
 
+# Non-finite numbers have no JSON representation: stringify emits
+# null (never the invalid tokens inf/nan from %.17g).
+cat > "$TMP/json4.por" <<'EOF'
+use JSON.
+print(JSON.stringify(1e999)).
+print(JSON.stringify(-1e999)).
+let nn as Num be 0.0 / 0.0.
+print(JSON.stringify(nn)).
+print(JSON.stringify([1e999, 2])).
+print(JSON.stringify({"big": 1e300})).
+EOF
+check "json-nonfinite" 0 "$(printf 'null\nnull\nnull\n[null,2]\n{\"big\":1.0000000000000001e+300}')" $POR run "$TMP/json4.por"
+
 # --- Net module (spec 12.9): loopback behaviour a single-threaded
 # --- program can observe deterministically ------------------------------
 cat > "$TMP/net1.por" <<'EOF'
