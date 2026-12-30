@@ -1,4 +1,5 @@
 #include "semver.h"
+#include <errno.h>
 
 #include <ctype.h>
 #include <stdio.h>
@@ -158,6 +159,22 @@ static int match_clause(const char *clause, const SemVer *ver, int *pre_ok) {
   return any;
 }
 
+/* Parse one decimal version component with range checking.
+ * (int)strtol(...) would truncate silently - "9999999999.0.0"
+ * became a garbage constraint instead of an error - and strtol
+ * saturation past LONG_MAX needs the same rejection. The bound
+ * is the storage limit (int), matching SemVer's int components. */
+static int cmp_component(const char *s, const char **end_out, int *out) {
+  char *end = NULL;
+  long v;
+  errno = 0;
+  v = strtol(s, &end, 10);
+  if (end == s || v < 0 || v > 2147483647L || errno == ERANGE) return -1;
+  *out = (int)v;
+  *end_out = end;
+  return 0;
+}
+
 static int parse_comparator(const char *s, size_t len, Cmp *out, char *err, size_t errsz) {
   memset(out, 0, sizeof *out);
   if (len == 0) { if (err) snprintf(err, errsz, "empty comparator"); return -1; }
@@ -191,14 +208,14 @@ static int parse_comparator(const char *s, size_t len, Cmp *out, char *err, size
   int have_min = 0, have_pat = 0;
   const char *p = vp;
   if (!isdigit((unsigned char)*p)) { if (err) snprintf(err, errsz, "expected digit in '%s'", buf); return -1; }
-  maj = (int)strtol(p, (char **)&p, 10);
+  if (cmp_component(p, &p, &maj) != 0) { if (err) snprintf(err, errsz, "bad version '%s'", buf); return -1; }
   if (*p == '.') {
     if (!isdigit((unsigned char)p[1])) { if (err) snprintf(err, errsz, "bad version '%s'", buf); return -1; }
-    min = (int)strtol(p + 1, (char **)&p, 10);
+    if (cmp_component(p + 1, &p, &min) != 0) { if (err) snprintf(err, errsz, "bad version '%s'", buf); return -1; }
     have_min = 1;
     if (*p == '.') {
       if (!isdigit((unsigned char)p[1])) { if (err) snprintf(err, errsz, "bad version '%s'", buf); return -1; }
-      pat = (int)strtol(p + 1, (char **)&p, 10);
+      if (cmp_component(p + 1, &p, &pat) != 0) { if (err) snprintf(err, errsz, "bad version '%s'", buf); return -1; }
       have_pat = 1;
     }
   }

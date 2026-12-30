@@ -76,8 +76,8 @@ per-phase progress and next actions live in `docs/PHASE_TRACKER.md`.
 - Formatter and test runner (above).
 
 **Quality infrastructure**
-- Suites: unit (496), pkg (149), integration (49), package (69),
-  examples (10), fuzz-smoke (7 targets), VS Code (89).
+- Suites: unit (659), pkg (152), integration (120), package (69),
+  examples (26), fuzz-smoke (7 targets), VS Code (89).
 - CI `ci.yml`: Ubuntu gcc, Ubuntu Clang, ASan/UBSan+leaks, Windows MSYS2
   UCRT64, macOS, libFuzzer smoke, VS Code — 7 jobs, none disabled.
   `package-validation.yml`, `registry-sync.yml`, `release.yml` also exist.

@@ -432,7 +432,7 @@ static int capture_into(Sema *s, Binding *b, int depth) {
 static void export_sym(Sema *s, const char *name, SymKind kind, Type *ty,
                        FuncSig *sig, RecordDef *rec, int is_fix, int slot) {
   ModuleInfo *m = s->mod;
-  m->syms = arena_grow(A(s), m->syms, m->n_syms, sizeof(Sym));
+  m->syms = arena_reserve(A(s), m->syms, m->n_syms, &m->cap_syms, sizeof(Sym));
   Sym *sy = &m->syms[m->n_syms++];
   sy->name = arena_strdup(A(s), name);
   sy->kind = kind;

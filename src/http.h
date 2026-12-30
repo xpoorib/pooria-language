@@ -4,8 +4,10 @@
  *
  * - file:// URLs and plain local paths are read directly (no network, used
  *   by the mock registry in tests);
- * - http(s):// uses the system `curl` binary via fork+exec (no shell, so
- *   URLs can never inject commands) with timeouts and size limits.
+ * - http:// uses a built-in socket client (net.c) - no external
+ *   binary, no temp files, identical behavior on every platform;
+ * - https:// uses the system `curl` binary via fork+exec (no shell,
+ *   so URLs can never inject commands) with timeouts and size limits.
  * No credentials are ever placed on a command line or in a log. */
 
 #include <stddef.h>

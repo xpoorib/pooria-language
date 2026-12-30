@@ -10,6 +10,12 @@ static void advance(Parser *p) {
 
 static void perr(Parser *p, const char *fmt, ...) {
   if (p->panic) return;
+  /* A TK_ERROR current token was already diagnosed by the lexer
+   * (e.g. "integer literal out of range"); adding a parser error
+   * like "expected an expression, found invalid character" on top
+   * is a confusing duplicate. Stay silent and let the caller
+   * unwind on the NULL/error path. */
+  if (p->cur.kind == TK_ERROR) return;
   p->panic = 1;
   p->at_eof = (p->cur.kind == TK_EOF);
   va_list ap;
@@ -54,15 +60,19 @@ static Node *nn(Parser *p, NodeKind k) {
   return node_new(p->a, k, p->cur.line, p->cur.col, p->src->name);
 }
 
-/* Grow an AST list inside the arena (lists live as long as the AST). */
-static void *agrow(Arena *a, void *arr, int n, size_t elem) {
-  void *q = arena_alloc(a, elem * (size_t)(n + 1));
-  if (arr && n > 0) memcpy(q, arr, elem * (size_t)n);
-  return q;
+/* Grow an AST list inside the arena (lists live as long as the AST)
+ * with geometric capacity: exact-size growth copied the array on
+ * every push and the arena retained every abandoned intermediate,
+ * so an n-item list cost O(n^2) retained bytes (a 20k-element
+ * literal peaked at ~1.6 GB RSS and bigger inputs were OOM-killed
+ * before the verifier could reject them). arena_reserve doubles
+ * the buffer, keeping retained size O(final size). */
+static void *agrow(Arena *a, void *arr, int n, int *cap, size_t elem) {
+  return arena_reserve(a, arr, n, cap, elem);
 }
 
-static void list_push(Parser *p, Node ***arr, int *n, Node *item) {
-  *arr = agrow(p->a, *arr, *n, sizeof(Node *));
+static void list_push(Parser *p, Node ***arr, int *n, int *cap, Node *item) {
+  *arr = agrow(p->a, *arr, *n, cap, sizeof(Node *));
   (*arr)[(*n)++] = item;
 }
 
@@ -87,6 +97,7 @@ static int parse_tparams(Parser *p, char ***out, int *n) {
   if (!accept(p, TK_LBRACKET)) return 1;
   char **tmp = NULL;
   int cnt = 0;
+  int cap = 0;
   do {
     if (p->cur.kind != TK_IDENT) {
       perr(p, "expected a type parameter name, found %s",
@@ -107,7 +118,10 @@ static int parse_tparams(Parser *p, char ***out, int *n) {
         free(tmp);
         return 0;
       }
-    tmp = por_realloc(tmp, sizeof(char *) * (size_t)(cnt + 1));
+    if (cnt == cap) {
+      cap = cap ? cap * 2 : 8;
+      tmp = por_realloc(tmp, sizeof(char *) * (size_t)cap);
+    }
     tmp[cnt++] = nm;
   } while (accept(p, TK_COMMA));
   if (!expect(p, TK_RBRACKET, "']' after type parameters")) {
@@ -162,6 +176,7 @@ static Type *parse_type(Parser *p) {
 static Node **parse_params(Parser *p, int *out_n) {
   *out_n = 0;
   Node **params = NULL;
+  int params_cap = 0;
   if (!expect(p, TK_LPAREN, "'('")) return NULL;
   if (!check(p, TK_RPAREN)) {
     do {
@@ -171,7 +186,7 @@ static Node **parse_params(Parser *p, int *out_n) {
       if (!expect(p, TK_AS, "'as' after parameter name")) return NULL;
       param->type = parse_type(p);
       if (!param->type) return NULL;
-      list_push(p, &params, out_n, param);
+      list_push(p, &params, out_n, &params_cap, param);
     } while (accept(p, TK_COMMA));
   }
   if (!expect(p, TK_RPAREN, "')'")) return NULL;
@@ -223,9 +238,9 @@ static Node *parse_primary(Parser *p) {
             if (!expect(p, TK_COLON, "':' after record field name")) return NULL;
             Node *v = parse_expr(p);
             if (!v) return NULL;
-            n->names = agrow(p->a, n->names, n->n_names, sizeof(char *));
+            n->names = agrow(p->a, n->names, n->n_names, &n->cap_names, sizeof(char *));
             n->names[n->n_names++] = fname;
-            list_push(p, &n->items, &n->n_items, v);
+            list_push(p, &n->items, &n->n_items, &n->cap_items, v);
           } while (accept(p, TK_COMMA));
         }
         if (!expect(p, TK_RBRACE, "'}'")) return NULL;
@@ -249,7 +264,7 @@ static Node *parse_primary(Parser *p) {
         do {
           Node *e = parse_expr(p);
           if (!e) return NULL;
-          list_push(p, &n->items, &n->n_items, e);
+          list_push(p, &n->items, &n->n_items, &n->cap_items, e);
         } while (accept(p, TK_COMMA));
       }
       if (!expect(p, TK_RBRACKET, "']'")) return NULL;
@@ -266,8 +281,8 @@ static Node *parse_primary(Parser *p) {
           if (!expect(p, TK_COLON, "':' between map key and value")) return NULL;
           Node *v = parse_expr(p);
           if (!v) return NULL;
-          list_push(p, &n->items, &n->n_items, k);
-          list_push(p, &n->items2, &n->n_items2, v);
+          list_push(p, &n->items, &n->n_items, &n->cap_items, k);
+          list_push(p, &n->items2, &n->n_items2, &n->cap_items2, v);
         } while (accept(p, TK_COMMA));
       }
       if (!expect(p, TK_RBRACE, "'}'")) return NULL;
@@ -287,7 +302,7 @@ static Node *parse_primary(Parser *p) {
       while (!check(p, TK_END) && !check(p, TK_EOF) && !p->panic) {
         Node *s = parse_stmt_in_block(p);
         if (!s) return NULL;
-        list_push(p, &body->items, &body->n_items, s);
+        list_push(p, &body->items, &body->n_items, &body->cap_items, s);
       }
       n->end_line = p->cur.line; /* formatter: closing end line */
       if (!expect(p, TK_END, "'end' to close function")) return NULL;
@@ -295,6 +310,12 @@ static Node *parse_primary(Parser *p) {
       return n;
     }
     default:
+      if (p->cur.kind == TK_ERROR) {
+        /* Lexer already diagnosed this token; consume it so callers
+         * that ignore NULL still make progress. */
+        advance(p);
+        return NULL;
+      }
       perr(p, "expected an expression, found %s", token_kind_name(p->cur.kind));
       return NULL;
   }
@@ -313,7 +334,7 @@ static Node *parse_postfix(Parser *p) {
         do {
           Node *arg = parse_expr(p);
           if (!arg) return NULL;
-          list_push(p, &call->items, &call->n_items, arg);
+          list_push(p, &call->items, &call->n_items, &call->cap_items, arg);
         } while (accept(p, TK_COMMA));
       }
       if (!expect(p, TK_RPAREN, "')' after arguments")) return NULL;
@@ -736,7 +757,7 @@ static Node *parse_block_until_inner(Parser *p, const TokenKind *terms, int nter
   while (!p->panic && !is_term(p, terms, nterms)) {
     Node *s = parse_stmt(p);
     if (!s) return NULL;
-    list_push(p, &block->items, &block->n_items, s);
+    list_push(p, &block->items, &block->n_items, &block->cap_items, s);
   }
   return block;
 }
@@ -776,7 +797,7 @@ static Node *parse_item(Parser *p) {
           if (!expect(p, TK_AS, "'as' in field declaration")) return NULL;
           f->type = parse_type(p);
           if (!f->type) return NULL;
-          list_push(p, &n->items, &n->n_items, f);
+          list_push(p, &n->items, &n->n_items, &n->cap_items, f);
         } while (accept(p, TK_COMMA));
       }
       if (!expect(p, TK_RBRACE, "'}' to close type")) return NULL;
@@ -855,7 +876,7 @@ Node *parse_program(Parser *p) {
       sync_top(p);
       continue;
     }
-    list_push(p, &prog->items, &prog->n_items, item);
+    list_push(p, &prog->items, &prog->n_items, &prog->cap_items, item);
   }
   parser_finish(p);
   /* Contract unchanged: any syntax error => NULL (compile stops before

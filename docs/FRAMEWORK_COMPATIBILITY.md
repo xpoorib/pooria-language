@@ -265,8 +265,9 @@ Net.tcp_close(server).
   tested (`http`, `https`, `file` only).
 - **Limitations**: timeout granularity is seconds (0 → 30 s);
   redirects are followed; `Content-Length` is `len()` (code points —
-  ASCII-accurate); headers returned lowercased; built as a curl argv
-  (never a shell) — see `SECURITY.md`.
+  ASCII-accurate); headers returned lowercased; `http://` uses the
+  built-in socket client, `https://` a curl argv (never a shell) —
+  see `SECURITY.md`.
 - **Example** (✓check; run requires the file to exist — `file://` is
   read directly, no network):
 

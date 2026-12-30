@@ -69,6 +69,7 @@ struct ModuleInfo {
   char *path;           /* file path or NULL for stdlib/main */
   Sym *syms;
   int n_syms;
+  int cap_syms;
   int module_idx;       /* index in the image module table */
   int n_globals;        /* global slot count */
 };
@@ -111,9 +112,9 @@ struct Node {
   int end_line;      /* line of the closing 'end' (block constructs;
                         0 when not recorded) */
 
-  Node **items; int n_items;
-  Node **items2; int n_items2;   /* second list (map values) */
-  char **names; int n_names;     /* name list (record literal fields) */
+  Node **items; int n_items; int cap_items;
+  Node **items2; int n_items2; int cap_items2;   /* second list (map values) */
+  char **names; int n_names; int cap_names;     /* name list (record literal fields) */
 
   Type **ptypes; int nparams;    /* function signature */
   Type *ret;

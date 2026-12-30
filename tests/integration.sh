@@ -758,6 +758,66 @@ end
 EOF
 check "json-errors" 0 "$(printf 'caught json\ncaught json\ncaught json')" $POR run "$TMP/json3.por"
 
+# Non-finite numbers have no JSON representation: stringify emits
+# null (never the invalid tokens inf/nan from %.17g).
+cat > "$TMP/json4.por" <<'EOF'
+use JSON.
+print(JSON.stringify(1e999)).
+print(JSON.stringify(-1e999)).
+let nn as Num be 0.0 / 0.0.
+print(JSON.stringify(nn)).
+print(JSON.stringify([1e999, 2])).
+print(JSON.stringify({"big": 1e300})).
+EOF
+check "json-nonfinite" 0 "$(printf 'null\nnull\nnull\n[null,2]\n{\"big\":1.0000000000000001e+300}')" $POR run "$TMP/json4.por"
+
+# A lexer-diagnosed bad token (integer literal out of range) must
+# produce exactly one diagnostic from `por check` - not a second
+# parser "expected an expression, found invalid character" cascade.
+printf 'print(99999999999999999999999).\n' > "$TMP/bignum.por"
+diag_out=$("$POR" check "$TMP/bignum.por" 2>&1)
+diag_rc=$?
+diag_n=$(printf '%s\n' "$diag_out" | grep -c ': error:')
+if [ "$diag_rc" = 1 ] && [ "$diag_n" = 1 ]; then
+  pass=$((pass+1))
+else
+  echo "FAIL diag-single: rc=$diag_rc errors=$diag_n"
+  printf '%s\n' "$diag_out"
+  fail=$((fail+1))
+fi
+
+# Large flat list literals: arena list growth is geometric, so
+# compiling must stay linear in memory (exact-size growth retained
+# O(n^2) bytes - a 20k-element literal peaked at ~1.6 GB RSS and
+# 100k was OOM-killed before the verifier could reject it). A
+# 5k-element literal runs; 20k exceeds the verifier stack-depth
+# limit and must fail gracefully with rc=1, not die.
+"$PYTHON" -c "print('let xs be [' + ','.join(['1']*5000) + '].'); print('print(to_text(len(xs))).')" > "$TMP/biglist5k.por"
+check "biglist-5000" 0 "5000" $POR run "$TMP/biglist5k.por"
+"$PYTHON" -c "print('let xs be [' + ','.join(['1']*20000) + '].')" > "$TMP/biglist20k.por"
+check "biglist-20k-verifier" 1 "(ignore)" $POR check "$TMP/biglist20k.por"
+
+# to_int must fault on out-of-range text, not silently clamp to
+# LLONG_MAX/LLONG_MIN (strtoll ERANGE). Exact bounds still parse.
+cat > "$TMP/toint.por" <<'EOF'
+attempt
+  print(to_text(to_int("99999999999999999999999"))).
+  print("no fault hi").
+rescue e as Error
+  print("caught hi " + e.kind).
+end
+attempt
+  print(to_text(to_int("-99999999999999999999999"))).
+  print("no fault lo").
+rescue e as Error
+  print("caught lo " + e.kind).
+end
+print(to_text(to_int("9223372036854775807"))).
+print(to_text(to_int("-9223372036854775808"))).
+print(to_text(to_int("2147483648"))).
+EOF
+check "toint-range" 0 "$(printf 'caught hi fault\ncaught lo fault\n9223372036854775807\n-9223372036854775808\n2147483648')" $POR run "$TMP/toint.por"
+
 # --- Net module (spec 12.9): loopback behaviour a single-threaded
 # --- program can observe deterministically ------------------------------
 cat > "$TMP/net1.por" <<'EOF'
@@ -789,6 +849,36 @@ end
 EOF
 check "net-loopback" 0 "$(printf 'port true\ntrue\ncaught net\ncaught net\ntrue\ncaught net')" $POR run "$TMP/net1.por"
 
+# Sending into a peer that closed must raise a catchable net fault,
+# never kill the process with SIGPIPE (POSIX default disposition).
+cat > "$TMP/sigpipe.por" <<'EOF'
+use Net.
+use Time.
+let srv be Net.tcp_listen("127.0.0.1", 0, 4).
+let port be Net.tcp_local_port(srv).
+let c be Net.tcp_connect("127.0.0.1", port, 2000).
+let a be Net.tcp_accept(srv, 2000).
+Net.tcp_close(a).
+Time.sleep(300).
+attempt
+  let big as Text be "payload".
+  for i in [1, 2, 3, 4, 5, 6, 7, 8] do
+    set big to big + big.
+  end
+  for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] do
+    Net.tcp_send(c, big).
+    Time.sleep(50).
+  end
+  print("sent-without-fault").
+rescue e as Error
+  print("survived: caught " + e.kind).
+end
+Net.tcp_close(c).
+Net.tcp_close(srv).
+print("done").
+EOF
+check "net-sigpipe-survival" 0 "$(printf 'survived: caught net\ndone')" $POR run "$TMP/sigpipe.por"
+
 # --- HTTP module (spec 12.9): file target + response map + scheme guard
 printf 'hello from fixture' > "$TMP/http_body.txt"
 cat > "$TMP/httpf.por" <<EOF
@@ -811,6 +901,89 @@ rescue e as Error
 end
 EOF
 check "http-scheme" 0 "$(printf 'caught http')" $POR run "$TMP/httpscheme.por"
+
+# --- HTTP client native transport (spec 12.9): chunked bodies,
+# --- redirects, segmented responses - against a raw Net server, so
+# --- the checks run identically on platforms without curl (the old
+# --- curl-subprocess client failed exactly these cases on Windows).
+cat > "$TMP/httpraw_server.por" <<'EOF'
+use Net.
+use Strings.
+use Time.
+let srv be Net.tcp_listen("127.0.0.1", 0, 16).
+print("port " + to_text(Net.tcp_local_port(srv))).
+# exactly 5 connections: chunked, redirect, redirect-target, seg x2 clients
+for n in [1, 2, 3, 4, 5] do
+  let c be Net.tcp_accept(srv, 10000).
+  let req as Text be "".
+  for i in [1, 2, 3, 4, 5] do
+    if not Strings.contains(req, "\r\n\r\n") then
+      set req to req + Net.tcp_recv(c, 8192, 5000).
+    end
+  end
+  if Strings.contains(req, "/chunked") then
+    Net.tcp_send(c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n").
+  else if Strings.contains(req, "/redirect") then
+    Net.tcp_send(c, "HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").
+  else if Strings.contains(req, "/final") then
+    Net.tcp_send(c, "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nlanded").
+  else if Strings.contains(req, "/seg") then
+    Net.tcp_send(c, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhe").
+    Time.sleep(200).
+    Net.tcp_send(c, "llo").
+  else
+    Net.tcp_send(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").
+  end
+  Net.tcp_close(c).
+end
+Net.tcp_close(srv).
+EOF
+cat > "$TMP/httpraw_client.por" <<'EOF'
+use HTTP.
+use Conversion.
+use Files.
+let base as Text be "http://127.0.0.1:" + Files.env_or("POR_HTTP_PORT", "0").
+let r1 be HTTP.get(base + "/chunked").
+print(to_text(Conversion.expect_int(r1["status"])) + " " + Conversion.expect_text(r1["body"])).
+let r2 be HTTP.get(base + "/redirect").
+print(to_text(Conversion.expect_int(r2["status"])) + " " + Conversion.expect_text(r2["body"])).
+let r3 be HTTP.get(base + "/seg").
+print(to_text(Conversion.expect_int(r3["status"])) + " " + Conversion.expect_text(r3["body"])).
+EOF
+"$POR" run "$TMP/httpraw_server.por" > "$TMP/httpraw.log" 2>&1 &
+RAWSRV=$!
+http_port=""
+for _ in $(seq 1 50); do
+  http_port=$(tr -d '\r' < "$TMP/httpraw.log" 2>/dev/null | sed -n 's/.*port \([0-9][0-9]*\)$/\1/p' | head -1)
+  if [ -n "$http_port" ]; then break; fi
+  sleep 0.1
+done
+if [ -z "$http_port" ]; then
+  echo "FAIL http-native: server never printed a port"
+  cat "$TMP/httpraw.log"
+  fail=$((fail+1))
+else
+  export POR_HTTP_PORT="$http_port"
+  check "http-native" 0 "$(printf '200 hello world\n200 landed\n200 hello')" $POR run "$TMP/httpraw_client.por"
+  # The native http:// client needs no curl binary: with a PATH
+  # containing no curl it must still complete the request (5th
+  # server connection). /ucrt64/bin is kept so the MinGW runtime
+  # DLLs for por.exe itself load on Windows (no curl lives there);
+  # the entry is nonexistent-and-harmless on Linux/macOS.
+  mkdir -p "$TMP/emptybin"
+  cat > "$TMP/httpnocurl.por" <<'EOF'
+use HTTP.
+use Conversion.
+use Files.
+let r be HTTP.get("http://127.0.0.1:" + Files.env_or("POR_HTTP_PORT", "0") + "/seg").
+print(to_text(Conversion.expect_int(r["status"])) + " " + Conversion.expect_text(r["body"])).
+EOF
+  POR_ABS="$PWD/${POR#./}"
+  check "http-native-nocurl" 0 "200 hello" env PATH="$TMP/emptybin:/ucrt64/bin" "$POR_ABS" run "$TMP/httpnocurl.por"
+  unset POR_HTTP_PORT
+fi
+kill "$RAWSRV" 2>/dev/null
+wait "$RAWSRV" 2>/dev/null
 
 # --- Files expansion (spec 12.5): paths, copy/move, temp, env, cwd -----
 cat > "$TMP/filesx.por" <<EOF

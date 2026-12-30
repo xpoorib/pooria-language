@@ -124,8 +124,12 @@ static Value n_to_int(VM *vm, Value *args, int argc) {
   if (!arg_is(args, argc, 0, OBJ_STR)) { bad_arg(vm, "to_int", 0, "Text"); return val_nil(); }
   Str *s = (Str *)args[0].o;
   char *end = NULL;
+  errno = 0;
   long long v = strtoll(s->bytes, &end, 10);
-  if (end == s->bytes || *end != 0) {
+  /* ERANGE: strtoll saturated to LLONG_MAX/LLONG_MIN - that is an
+   * out-of-range Int, not a silent clamp (checked arithmetic
+   * everywhere else, e.g. literal parsing and +,-,* overflow). */
+  if (end == s->bytes || *end != 0 || errno == ERANGE) {
     vm_raise_msg(vm, "fault", "to_int: cannot parse \"%s\" as Int", s->bytes);
     return val_nil();
   }

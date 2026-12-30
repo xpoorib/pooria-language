@@ -414,7 +414,12 @@ static void jdump_str(FILE *out, const char *s) {
 }
 
 static void jdump_num(FILE *out, double n) {
-  if (n == (double)(long long)n && fabs(n) < 1e15)
+  /* Non-finite values have no JSON representation; emit null (the
+   * JSON.stringify convention) instead of the invalid tokens that
+   * %.17g would produce ("inf", "-nan", ...). The magnitude check
+   * comes first so the (long long) cast is never out of range. */
+  if (!isfinite(n)) { fputs("null", out); return; }
+  if (fabs(n) < 1e15 && n == (double)(long long)n)
     fprintf(out, "%lld", (long long)n);
   else
     fprintf(out, "%.17g", n);

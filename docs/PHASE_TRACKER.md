@@ -666,3 +666,62 @@ run the integration suite with `bash`.
   likely suspects: request-body read path or response write on
   MSYS2 sockets, or CRLF in server-generated port/log text
   elsewhere. Do NOT weaken the transcript assertions to get green.
+
+---
+
+## 2026-12-29 — Installable .vsix committed in-repo (PR opened)
+
+- **Implemented**: rebuilt `pooria-language-support-0.1.1.vsix` fresh
+  from this tree (compiler `make`, `npm ci`, `gen:stdlib`); committed
+  the 1,248,355-byte package (430 files) at
+  `vscode/pooria-language-support-0.1.1.vsix` so anyone can install
+  manually (VS Code → Extensions → Install from VSIX…). `.gitignore`
+  keeps other `*.vsix` build outputs ignored but unignores the
+  release file. Install sections added to root README and
+  `vscode/README.md`; SHA-256
+  `47f06af97e68b777ab1e5e1eba0053da02513101c4187e033a027b5c5ce25a7d`
+  recorded in both READMEs. Root CHANGELOG synced.
+- **Tests executed**: VS Code `npm test` — 89 passing; VSIX contents
+  inspected (publisher `pooria`, version 0.1.1, extensions
+  `.por`+`.pooria`, compiled client/server, stdlib, icon/logo,
+  grammar, snippets; no secrets/local paths).
+- **Status**: pushed to `arena/6de9e846-pooria-language` (`2c35b60`,
+  rebased onto `d19fd01` after #26 merged); PR opened against `main`.
+  Marketplace publishing still pending owner Trusted Publishing
+  configuration — unchanged, not claimed.
+- **Known limitations**: binary artifact in git (deliberate, owner
+  requested); rebuild recipe in `vscode/README.md`.
+
+---
+
+## 2026-12-30 — Engineering audit: Windows CI fixed + 6 defects
+
+- **Implemented**: native http:// client over net.c (curl kept
+  for https:// only, Windows temp via GetTempPathA) — root cause
+  of the Windows `web-live-roundtrip`/`api-crud` failures was
+  MSYS2 `TEMP=/tmp` resolving to different files for native
+  por.exe vs MSYS2 curl.exe. SIGPIPE-proof TCP send
+  (MSG_NOSIGNAL/SO_NOSIGPIPE). Geometric arena list growth
+  (was O(n^2) retained bytes; 20k literal 1.6 GB -> 10 MB).
+  JSON non-finite -> null. Parser duplicate-diagnostic removal.
+  to_int/semver out-of-range rejection. LLP64 chunk-guard fix.
+  Windows CI diagnostics now surface FAIL/DBG lines + temp/curl
+  env facts as annotations.
+- **Tests executed**: `make test` rc=0 (unit 659, pkg 152,
+  integration 120, package 69, examples 26, spec 124);
+  `make test-asan` rc=0; CI run 52796984725 — all 7 jobs success
+  (Ubuntu gcc/Clang, ASan/UBSan+leaks, libFuzzer, VS Code,
+  Windows MSYS2, macOS). Bytecode mutation sweep: 339 mutated
+  .pbc x run/dis, zero crashes.
+- **Status**: supersedes the "OPEN: Windows MSYS2 CI fails"
+  note above — Windows is green. All fixes committed on
+  `arena/6de9e846-pooria-language` (PR #27 stack).
+- **Known limitations**: https:// still requires system curl
+  (documented; native client is http:// only, max 5 redirects,
+  https targets unfollowed). INT_MIN has no direct literal
+  form (graceful error; use `-9223372036854775807 - 1` or
+  `to_int`). Native http timeout is per-read, not total.
+- **Evidence**: CHANGELOG [Unreleased] Fixed entries;
+  docs/ENGINEERING_AUDIT.md §3; integration tests http-native,
+  http-native-nocurl, net-sigpipe-survival, json-nonfinite,
+  diag-single, biglist-5000, biglist-20k-verifier, toint-range.

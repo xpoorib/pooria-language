@@ -149,9 +149,13 @@ char *arena_strndup(Arena *a, const char *s, size_t n) {
 }
 char *arena_strdup(Arena *a, const char *s) { return arena_strndup(a, s, strlen(s)); }
 
-void *arena_grow(Arena *a, void *arr, int n, size_t elem) {
-  void *q = arena_alloc(a, elem * (size_t)(n + 1));
+void *arena_reserve(Arena *a, void *arr, int n, int *cap, size_t elem) {
+  if (arr && *cap > n) return arr;
+  int ncap = *cap > 0 ? *cap * 2 : 8;
+  if (ncap <= n) ncap = n + 1;
+  void *q = arena_alloc(a, elem * (size_t)ncap);
   if (arr && n > 0) memcpy(q, arr, elem * (size_t)n);
+  *cap = ncap;
   return q;
 }
 

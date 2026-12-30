@@ -110,6 +110,10 @@ jobs:
           echo "::notice::PATH=$PATH"
           echo "::notice::uname=$(uname -s) OS=${OS:-unset}"
           echo "::notice::link flags: $(make -n por 2>/dev/null | grep -o '\-Wl,--stack,[0-9]*' || echo NO-STACK-FLAG)"
+          echo "::notice::TMPDIR=${TMPDIR:-unset} TEMP=${TEMP:-unset} TMP=${TMP:-unset}"
+          echo "::notice::curl=$(command -v curl || echo MISSING)"
+          echo "::notice::curlver=$(curl --version 2>/dev/null | head -1)"
+          echo "::notice::mktempd=$(mktemp -d 2>/dev/null || echo FAIL)"
 
       # Each suite runs with its output captured and echoed as ::error::
       # annotations on failure, because raw step logs live on a host this
@@ -126,7 +130,7 @@ jobs:
 
       - name: Integration tests
         run: |
-          bash tests/integration.sh > suite.out 2>&1 || { tail -n 8 suite.out | sed 's/^/::error::/'; exit 1; }
+          bash tests/integration.sh > suite.out 2>&1 || { grep -E 'FAIL|DBG c1|Error:' suite.out | sed 's/^/::error::/' | head -30; tail -n 8 suite.out | sed 's/^/::error::/'; exit 1; }
           tail -1 suite.out
 
       - name: Package-manager E2E tests

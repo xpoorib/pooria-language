@@ -80,10 +80,22 @@ por validate <path>     # validate manifests, lockfiles, registry docs, .ppkg
 | CLI (`por`) + REPL | ✅ |
 | Package manager | ✅ `init/install/remove/update/list/search/info/verify/publish/validate`, lockfile, SHA-256 integrity, offline cache, local+remote registries |
 | Automated tests | ✅ 659 language unit + 149 package unit checks; 112 integration + 69 package-manager E2E + 21 examples + 124 spec tests; 8-target fuzz smoke |
-| Platforms | ✅ Linux (Ubuntu) + Windows (MSYS2 UCRT64/MinGW-w64) — both green in CI on every push; macOS expected (POSIX paths) but untested; MSVC not supported |
+| Platforms | ✅ Linux (Ubuntu, gcc + Clang) + Windows (MSYS2 UCRT64/MinGW-w64) + macOS — all green in CI on every push; MSVC not supported |
 | VS Code extension | ✅ syntax grammar, diagnostics, completion, hover, go-to-definition/references, snippets — 89 tests, own CI job |
 | Standalone LSP (`por lsp`), debugger, language-level networking | ❌ not yet (see ROADMAP.md) |
 | Self-hosting | ❌ not yet (staged plan in ROADMAP.md — never claimed before demonstrated) |
+
+### VS Code extension — install from this repository
+
+A ready-to-install extension package is committed in this repo:
+[`vscode/pooria-language-support-0.1.1.vsix`](vscode/pooria-language-support-0.1.1.vsix)
+(SHA-256 `47f06af97e68b777ab1e5e1eba0053da02513101c4187e033a027b5c5ce25a7d`).
+In VS Code: **Extensions** view → `…` menu → **Install from VSIX…** →
+select the file. Syntax highlighting works immediately; diagnostics,
+completion and formatting use your `por` compiler (`make` at the repo
+root builds `./por`). Marketplace publishing is pending the publisher's
+Trusted Publishing setup — see `.github/workflows/vscode-publish.yml`.
+To rebuild the `.vsix` yourself: `cd vscode && npm ci && npm run package`.
 
 ## Examples
 

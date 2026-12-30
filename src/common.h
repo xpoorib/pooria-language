@@ -78,6 +78,12 @@ void arena_free(Arena *a);            /* frees everything allocated from it */
 void *arena_alloc(Arena *a, size_t n); /* zeroed */
 char *arena_strndup(Arena *a, const char *s, size_t n);
 char *arena_strdup(Arena *a, const char *s);
-void *arena_grow(Arena *a, void *arr, int n, size_t elem); /* arr of n elems -> n+1 */
+/* Ensure room for element index n (the (n+1)-th) in an arena array
+ * whose current count is n and capacity *cap: returns arr unchanged
+ * when it has room, else allocates a doubled buffer, copies, and
+ * updates *cap. Abandoned buffers stay in the arena until it is
+ * freed; doubling keeps their total size O(final size), where
+ * exact-size growth retained O(n^2) bytes. */
+void *arena_reserve(Arena *a, void *arr, int n, int *cap, size_t elem);
 
 #endif
