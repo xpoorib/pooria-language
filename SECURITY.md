@@ -84,11 +84,12 @@ Covered by `tests/package.sh` (69 checks) and the package suite.
 - `http_request_mem` (`src/http.c`) enforces a scheme allow-list:
   `http://`, `https://`, `file://` only — anything else fails with an
   explicit error (`unsupported URL scheme ...`).
-- The underlying `curl` invocation is built as an **argv array, never
-  a shell command line** — no shell metacharacter injection from URLs,
-  headers, or bodies. Timeouts (`--max-time`), redirect following
-  (`--location`), and a response size cap (`--max-filesize`) are
-  always set.
+- `http://` requests use a built-in socket client (`src/net.c`) — no
+  subprocess at all. `https://` uses `curl` built as an **argv array,
+  never a shell command line** — no shell metacharacter injection
+  from URLs, headers, or bodies; timeouts (`--max-time`), redirect
+  following (`--location`), and a response size cap
+  (`--max-filesize`) are always set there.
 - Response headers are lowercased and parsed defensively; body and
   status are returned as data, never interpreted as commands.
 - TCP natives (`src/net.c`) validate handles (`sock_valid`,

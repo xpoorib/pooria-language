@@ -868,6 +868,86 @@ end
 EOF
 check "http-scheme" 0 "$(printf 'caught http')" $POR run "$TMP/httpscheme.por"
 
+# --- HTTP client native transport (spec 12.9): chunked bodies,
+# --- redirects, segmented responses - against a raw Net server, so
+# --- the checks run identically on platforms without curl (the old
+# --- curl-subprocess client failed exactly these cases on Windows).
+cat > "$TMP/httpraw_server.por" <<'EOF'
+use Net.
+use Strings.
+use Time.
+let srv be Net.tcp_listen("127.0.0.1", 0, 16).
+print("port " + to_text(Net.tcp_local_port(srv))).
+# exactly 5 connections: chunked, redirect, redirect-target, seg x2 clients
+for n in [1, 2, 3, 4, 5] do
+  let c be Net.tcp_accept(srv, 10000).
+  let req as Text be "".
+  for i in [1, 2, 3, 4, 5] do
+    if not Strings.contains(req, "\r\n\r\n") then
+      set req to req + Net.tcp_recv(c, 8192, 5000).
+    end
+  end
+  if Strings.contains(req, "/chunked") then
+    Net.tcp_send(c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n").
+  else if Strings.contains(req, "/redirect") then
+    Net.tcp_send(c, "HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").
+  else if Strings.contains(req, "/final") then
+    Net.tcp_send(c, "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nlanded").
+  else if Strings.contains(req, "/seg") then
+    Net.tcp_send(c, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhe").
+    Time.sleep(200).
+    Net.tcp_send(c, "llo").
+  else
+    Net.tcp_send(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").
+  end
+  Net.tcp_close(c).
+end
+Net.tcp_close(srv).
+EOF
+cat > "$TMP/httpraw_client.por" <<'EOF'
+use HTTP.
+use Conversion.
+use Files.
+let base as Text be "http://127.0.0.1:" + Files.env_or("POR_HTTP_PORT", "0").
+let r1 be HTTP.get(base + "/chunked").
+print(to_text(Conversion.expect_int(r1["status"])) + " " + Conversion.expect_text(r1["body"])).
+let r2 be HTTP.get(base + "/redirect").
+print(to_text(Conversion.expect_int(r2["status"])) + " " + Conversion.expect_text(r2["body"])).
+let r3 be HTTP.get(base + "/seg").
+print(to_text(Conversion.expect_int(r3["status"])) + " " + Conversion.expect_text(r3["body"])).
+EOF
+"$POR" run "$TMP/httpraw_server.por" > "$TMP/httpraw.log" 2>&1 &
+RAWSRV=$!
+http_port=""
+for _ in $(seq 1 50); do
+  http_port=$(tr -d '\r' < "$TMP/httpraw.log" 2>/dev/null | sed -n 's/.*port \([0-9][0-9]*\)$/\1/p' | head -1)
+  if [ -n "$http_port" ]; then break; fi
+  sleep 0.1
+done
+if [ -z "$http_port" ]; then
+  echo "FAIL http-native: server never printed a port"
+  cat "$TMP/httpraw.log"
+  fail=$((fail+1))
+else
+  export POR_HTTP_PORT="$http_port"
+  check "http-native" 0 "$(printf '200 hello world\n200 landed\n200 hello')" $POR run "$TMP/httpraw_client.por"
+  # The native http:// client needs no curl binary: with an empty
+  # PATH it must still complete the request (5th server connection).
+  mkdir -p "$TMP/emptybin"
+  cat > "$TMP/httpnocurl.por" <<'EOF'
+use HTTP.
+use Conversion.
+use Files.
+let r be HTTP.get("http://127.0.0.1:" + Files.env_or("POR_HTTP_PORT", "0") + "/seg").
+print(to_text(Conversion.expect_int(r["status"])) + " " + Conversion.expect_text(r["body"])).
+EOF
+  POR_ABS="$PWD/${POR#./}"
+  check "http-native-nocurl" 0 "200 hello" env PATH="$TMP/emptybin" "$POR_ABS" run "$TMP/httpnocurl.por"
+  unset POR_HTTP_PORT
+fi
+kill "$RAWSRV" 2>/dev/null
+wait "$RAWSRV" 2>/dev/null
+
 # --- Files expansion (spec 12.5): paths, copy/move, temp, env, cwd -----
 cat > "$TMP/filesx.por" <<EOF
 use Files.

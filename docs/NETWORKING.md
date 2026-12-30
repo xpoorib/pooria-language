@@ -49,10 +49,15 @@ default (30 s).
 - **Scheme allow-list**: only `http://`, `https://`, `file://` —
   anything else fails with
   `unsupported URL scheme in '<url>' (allowed: http://, https://, file://)`.
-- **No shell**: the underlying `curl` is executed as an argv array
-  built in `src/http.c` — URLs, headers, and bodies cannot inject
-  shell syntax. Redirects are followed (`--location`), time-bounded
-  (`--max-time`), and size-bounded (`--max-filesize`).
+- **Transports**: `http://` is served by a built-in socket client
+  (`src/http.c` over `src/net.c`) — no external binary, no temp
+  files; redirects are followed (301/302 rewrite POST to GET, 303
+  always rewrites, 307/308 preserve method and body; an `https://`
+  target is not followed natively), and chunked / Content-Length /
+  close-delimited bodies are decoded. `https://` uses the system
+  `curl` as an argv array (no shell, so URLs, headers, and bodies
+  cannot inject shell syntax) with `--location`, `--max-time`, and
+  `--max-filesize` bounds.
 - **`file://`** reads the file directly (no curl), returning
   `status` 200; a missing file raises a catchable `"http"` fault.
 - Unit `test_http_client` covers file:// success, scheme rejection,

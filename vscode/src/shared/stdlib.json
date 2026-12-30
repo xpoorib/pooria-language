@@ -3486,7 +3486,7 @@
           "name": "http_request",
           "kind": "native",
           "detail": "native http_request(method as Text, url as Text, headers as Map[Any,Any], body as Text, timeout_ms as Int) as Map[Any,Any]",
-          "doc": "HTTP module: HTTP client (spec 12.9).\n\nhttp(s) URLs are fetched with the system curl binary (no shell - the\nURL and headers are passed as an argv vector); file:// URLs and plain\npaths are read directly. Only http://, https:// and file:// are\naccepted - any other scheme faults instead of being read as a path.\nRedirects are followed. timeout_ms is rounded up to whole seconds for\nhttp(s) (curl granularity) and 0 means the library default (30s).",
+          "doc": "HTTP module: HTTP client (spec 12.9).\n\nhttp:// URLs use a built-in socket client (no external binary, no\ntemp files); https:// URLs are fetched with the system curl binary\n(no shell - argv vector; TLS handled by curl); file:// URLs and\nplain paths are read directly. Only http://, https:// and file://\nare accepted - any other scheme faults instead of being read as a\npath. Redirects are followed (an https:// target is not followed\nby the native http:// client). timeout_ms bounds connect and each\nread for http://; for https:// it is rounded up to whole seconds\n(curl granularity). 0 means the library default (30s).",
           "params": [
             {
               "name": "method",
@@ -3568,7 +3568,7 @@
           "ret": "Map[Any,Any]"
         }
       ],
-      "doc": "HTTP module: HTTP client (spec 12.9).\n\nhttp(s) URLs are fetched with the system curl binary (no shell - the\nURL and headers are passed as an argv vector); file:// URLs and plain\npaths are read directly. Only http://, https:// and file:// are\naccepted - any other scheme faults instead of being read as a path.\nRedirects are followed. timeout_ms is rounded up to whole seconds for\nhttp(s) (curl granularity) and 0 means the library default (30s)."
+      "doc": "HTTP module: HTTP client (spec 12.9).\n\nhttp:// URLs use a built-in socket client (no external binary, no\ntemp files); https:// URLs are fetched with the system curl binary\n(no shell - argv vector; TLS handled by curl); file:// URLs and\nplain paths are read directly. Only http://, https:// and file://\nare accepted - any other scheme faults instead of being read as a\npath. Redirects are followed (an https:// target is not followed\nby the native http:// client). timeout_ms bounds connect and each\nread for http://; for https:// it is rounded up to whole seconds\n(curl granularity). 0 means the library default (30s)."
     },
     {
       "name": "IO",

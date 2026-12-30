@@ -991,10 +991,11 @@ HTTP.delete(url as Text) as Map[Any, Any]
   report status 200 with no headers.
 - Redirects are followed. HTTP 4xx/5xx responses are returned normally
   (read `status`); transport failures raise kind `http`.
-- `timeout_ms` applies to the whole request; for `http(s)` it is
-  rounded up to whole seconds (curl granularity), and `0` selects the
-  library default (30 s). Response bodies are capped at 64 MiB by
-  default. For `file://` the timeout does not apply.
+- `timeout_ms` bounds the connect and each read for `http://`; for
+  `https://` it applies to the whole request and is rounded up to
+  whole seconds (curl granularity). `0` selects the library default
+  (30 s). Response bodies are capped at 64 MiB by default. For
+  `file://` the timeout does not apply.
 
 ### 12.10 Binary (`use Binary.`)
 
