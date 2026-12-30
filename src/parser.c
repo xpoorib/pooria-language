@@ -10,6 +10,12 @@ static void advance(Parser *p) {
 
 static void perr(Parser *p, const char *fmt, ...) {
   if (p->panic) return;
+  /* A TK_ERROR current token was already diagnosed by the lexer
+   * (e.g. "integer literal out of range"); adding a parser error
+   * like "expected an expression, found invalid character" on top
+   * is a confusing duplicate. Stay silent and let the caller
+   * unwind on the NULL/error path. */
+  if (p->cur.kind == TK_ERROR) return;
   p->panic = 1;
   p->at_eof = (p->cur.kind == TK_EOF);
   va_list ap;
@@ -295,6 +301,12 @@ static Node *parse_primary(Parser *p) {
       return n;
     }
     default:
+      if (p->cur.kind == TK_ERROR) {
+        /* Lexer already diagnosed this token; consume it so callers
+         * that ignore NULL still make progress. */
+        advance(p);
+        return NULL;
+      }
       perr(p, "expected an expression, found %s", token_kind_name(p->cur.kind));
       return NULL;
   }

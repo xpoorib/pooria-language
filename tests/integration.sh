@@ -771,6 +771,21 @@ print(JSON.stringify({"big": 1e300})).
 EOF
 check "json-nonfinite" 0 "$(printf 'null\nnull\nnull\n[null,2]\n{\"big\":1.0000000000000001e+300}')" $POR run "$TMP/json4.por"
 
+# A lexer-diagnosed bad token (integer literal out of range) must
+# produce exactly one diagnostic from `por check` - not a second
+# parser "expected an expression, found invalid character" cascade.
+printf 'print(99999999999999999999999).\n' > "$TMP/bignum.por"
+diag_out=$("$POR" check "$TMP/bignum.por" 2>&1)
+diag_rc=$?
+diag_n=$(printf '%s\n' "$diag_out" | grep -c ': error:')
+if [ "$diag_rc" = 1 ] && [ "$diag_n" = 1 ]; then
+  pass=$((pass+1))
+else
+  echo "FAIL diag-single: rc=$diag_rc errors=$diag_n"
+  printf '%s\n' "$diag_out"
+  fail=$((fail+1))
+fi
+
 # --- Net module (spec 12.9): loopback behaviour a single-threaded
 # --- program can observe deterministically ------------------------------
 cat > "$TMP/net1.por" <<'EOF'
