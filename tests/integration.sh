@@ -786,6 +786,17 @@ else
   fail=$((fail+1))
 fi
 
+# Large flat list literals: arena list growth is geometric, so
+# compiling must stay linear in memory (exact-size growth retained
+# O(n^2) bytes - a 20k-element literal peaked at ~1.6 GB RSS and
+# 100k was OOM-killed before the verifier could reject it). A
+# 5k-element literal runs; 20k exceeds the verifier stack-depth
+# limit and must fail gracefully with rc=1, not die.
+"$PYTHON" -c "print('let xs be [' + ','.join(['1']*5000) + '].'); print('print(to_text(len(xs))).')" > "$TMP/biglist5k.por"
+check "biglist-5000" 0 "5000" $POR run "$TMP/biglist5k.por"
+"$PYTHON" -c "print('let xs be [' + ','.join(['1']*20000) + '].')" > "$TMP/biglist20k.por"
+check "biglist-20k-verifier" 1 "(ignore)" $POR check "$TMP/biglist20k.por"
+
 # --- Net module (spec 12.9): loopback behaviour a single-threaded
 # --- program can observe deterministically ------------------------------
 cat > "$TMP/net1.por" <<'EOF'
